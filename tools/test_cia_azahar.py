@@ -209,9 +209,9 @@ def audit_sdmc_logs(suite_name: str):
 def build_ctm_suite_a_part1() -> Path:
     # Title -> New Game -> Pause -> Options -> scrub 3D Depth & BGM Vol -> toggles -> Save Now -> Start+Select
     b = bytearray()
-    hold(b, 4.0)                    # Capture a01_title.png @ 3.2s
+    hold(b, 8.5)                    # Capture a01_title.png @ 7.6s
     tap(b, BTN_A, 0.15, 1.2)        # File Select
-    tap(b, BTN_A, 0.15, 4.5)        # Load Dungeon
+    tap(b, BTN_A, 0.15, 5.5)        # Load Dungeon
     tap(b, BTN_START, 0.15, 0.6)    # Pause
     tap(b, BTN_L, 0.15, 0.5)        # Options tab (cursor=0: 3D Depth Scale)
     for _ in range(10):
@@ -242,8 +242,8 @@ def build_ctm_suite_a_part1() -> Path:
 def build_ctm_suite_a_part2() -> Path:
     # Cold restart -> File Select (saved slot visible) -> Erase Confirm cancel & confirm -> Start+Select
     b = bytearray()
-    hold(b, 3.8)
-    tap(b, BTN_A, 0.15, 2.2)        # File Select (cap a02_fileselect_saved.png @ 5.2s)
+    hold(b, 8.5)
+    tap(b, BTN_A, 0.15, 2.2)        # File Select (cap a02_fileselect_saved.png @ 10.0s)
     tap(b, BTN_X, 0.15, 0.8)        # Erase prompt
     tap(b, BTN_B, 0.15, 0.6)        # Cancel erase
     tap(b, BTN_X, 0.15, 0.8)        # Erase prompt
@@ -255,9 +255,9 @@ def build_ctm_suite_a_part2() -> Path:
 def build_ctm_suite_b() -> Path:
     # Dungeon HUD -> Pause Upgrades/Attire+Pants/Notes -> FullMap -> Run/Jump/Crouch/CamOrbit -> Start+Select
     b = bytearray()
-    hold(b, 4.0)
+    hold(b, 8.5)
     tap(b, BTN_A, 0.15, 1.2)        # File Select
-    tap(b, BTN_A, 0.15, 4.5)        # Start Dungeon (cap b01_dungeon_hud.png @ 11.0s)
+    tap(b, BTN_A, 0.15, 5.5)        # Start Dungeon (cap b01_dungeon_hud.png @ 16.5s)
     hold(b, 1.8)
     tap(b, BTN_START, 0.15, 1.6)    # Upgrades
     tap(b, BTN_R, 0.15, 0.8)        # Attire
@@ -279,9 +279,9 @@ def build_ctm_suite_b() -> Path:
 def build_ctm_suite_c() -> Path:
     # Stereo 3D SBS: cycle all 9 zones with 360 camera sweeps, then 28 rapid zone warps (4 full rounds)
     b = bytearray()
-    hold(b, 4.0)
+    hold(b, 8.5)
     tap(b, BTN_A, 0.15, 1.2)
-    tap(b, BTN_A, 0.15, 4.5)
+    tap(b, BTN_A, 0.15, 5.5)
     tap(b, BTN_SELECT, 0.14, 0.6)   # Diagnostics
     # 8 initial warps across LowerCastle..PrincessChambers with camera sweep on each
     for i in range(8):
@@ -299,10 +299,10 @@ def build_ctm_suite_c() -> Path:
 def build_ctm_suite_d() -> Path:
     # Software renderer spot-check: Title -> Dungeon (~7 FPS on host SW renderer) -> camera orbit
     b = bytearray()
-    hold(b, 5.0)                    # cap d01_sw_title.png @ 4.0s
-    tap(b, BTN_A, 0.25, 2.5)        # File Select
-    tap(b, BTN_A, 0.25, 50.0)       # Wait for Dungeon 3D load on SW renderer (cap d02_sw_dungeon.png @ 54.0s)
-    hold(b, 4.0, BTN_DRIGHT)        # Camera sweep (cap d03_sw_dungeon_sweep.png @ 58.0s)
+    hold(b, 9.0)                    # cap d01_sw_title.png @ 8.0s
+    tap(b, BTN_A, 0.25, 3.0)        # File Select
+    tap(b, BTN_A, 0.25, 52.0)       # Wait for Dungeon 3D load on SW renderer (cap d02_sw_dungeon.png @ 60.0s)
+    hold(b, 4.0, BTN_DRIGHT)        # Camera sweep (cap d03_sw_dungeon_sweep.png @ 64.0s)
     hold(b, 0.6, BTN_START | BTN_SELECT)
     return write_ctm("cia_suite_d.ctm", b)
 
@@ -327,9 +327,9 @@ def write_synthetic_save_slot(slot: int, pos: tuple[float, float, float], yaw: f
 def build_ctm_suite_e_rm10() -> Path:
     # Room 10: look at swinging axes (-X), recenter (+X), run & slide under 0.69m gap
     b = bytearray()
-    hold(b, 3.8)
+    hold(b, 8.5)
     tap(b, BTN_A, 0.15, 1.2)        # File Select
-    tap(b, BTN_A, 0.15, 4.5)        # Load Dungeon at (-12.5, 25.5, -145.0) yaw=+pi/2
+    tap(b, BTN_A, 0.15, 5.5)        # Load Dungeon at (-12.5, 25.5, -145.0) yaw=+pi/2
     hold(b, 1.4, BTN_DLEFT)         # Pan camera toward -X swinging axes (cap e01_rm10_axes.png @ 11.0s)
     tap(b, BTN_L, 0.15, 0.4)        # Recenter camera behind Sybil (+X toward gap)
     hold(b, 0.55, 0, cx=0, cy=156)  # Run forward (+X)
@@ -342,9 +342,9 @@ def build_ctm_suite_e_rm10() -> Path:
 def build_ctm_suite_e_rm6() -> Path:
     # Room 6: view 8m climb pole, jump & climb up
     b = bytearray()
-    hold(b, 3.8)
+    hold(b, 8.5)
     tap(b, BTN_A, 0.15, 1.2)
-    tap(b, BTN_A, 0.15, 4.5)        # Load at (-16.8, 20.0, -122.5) (cap e03_rm6_pole.png @ 10.2s)
+    tap(b, BTN_A, 0.15, 5.5)        # Load at (-16.8, 20.0, -122.5) (cap e03_rm6_pole.png @ 15.9s)
     hold(b, 0.55, 0, cx=0, cy=156)  # Run toward pole
     hold(b, 0.25, BTN_B, cx=0, cy=156)  # Jump onto pole
     hold(b, 2.0, 0, cx=0, cy=156)   # Climb up pole (cap e04_rm6_pole_climb.png @ 13.0s)
@@ -355,9 +355,9 @@ def build_ctm_suite_e_rm6() -> Path:
 def build_ctm_suite_e_sweeps() -> Path:
     # Room 2 / Room 17 camera sweep
     b = bytearray()
-    hold(b, 3.8)
+    hold(b, 8.5)
     tap(b, BTN_A, 0.15, 1.2)
-    tap(b, BTN_A, 0.15, 4.5)
+    tap(b, BTN_A, 0.15, 5.5)
     hold(b, 1.8, BTN_DRIGHT | BTN_DUP)
     hold(b, 0.6, BTN_START | BTN_SELECT)
     return write_ctm("cia_suite_e3.ctm", b)
@@ -367,6 +367,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-install", action="store_true", help="Skip reinstalling CIA")
     ap.add_argument("--only-axes", action="store_true", help="Run only Room 10 swinging axes capture")
+    ap.add_argument("--only-de", action="store_true", help="Run only Suites D and E")
     args = ap.parse_args()
 
     orig_cfg = AZAHAR_CFG.read_text() if AZAHAR_CFG.exists() else None
@@ -390,60 +391,77 @@ def main() -> int:
             audit_sdmc_logs("Axes")
             return 0
 
-        # Suite A: Clean SaveData + Options + Cold Restart + Erase
-        print("\n=== Suite A: Clean SaveData & Options Debounce ===")
-        if orig_cfg:
-            AZAHAR_CFG.write_text(patch_azahar_cfg(orig_cfg, False, 1, 0, 0))
-        shutil.rmtree(TITLE_DIR / "data", ignore_errors=True)
-        for sav in SDMC_BASE.glob("*.sav*"):
-            sav.unlink(missing_ok=True)
-        clear_sdmc_logs()
-        ctm_a1 = build_ctm_suite_a_part1()
-        run_azahar_ctm(app_path, ctm_a1, [(2.8, "a01_title.png"), (14.5, "a01b_options.png")], 21.0)
-        check_azahar_log("Suite A1")
-        audit_sdmc_logs("Suite A1")
+        if not args.only_de:
+            # Suite A: Clean SaveData + Options + Cold Restart + Erase
+            print("\n=== Suite A: Clean SaveData & Options Debounce ===")
+            if orig_cfg:
+                AZAHAR_CFG.write_text(patch_azahar_cfg(orig_cfg, False, 1, 0, 0))
+            shutil.rmtree(TITLE_DIR / "data", ignore_errors=True)
+            for sav in SDMC_BASE.glob("*.sav*"):
+                sav.unlink(missing_ok=True)
+            clear_sdmc_logs()
+            ctm_a1 = build_ctm_suite_a_part1()
+            run_azahar_ctm(app_path, ctm_a1, [(7.6, "a01_title.png"), (19.5, "a01b_options.png")], 26.5)
+            check_azahar_log("Suite A1")
+            audit_sdmc_logs("Suite A1")
 
-        clear_sdmc_logs()
-        ctm_a2 = build_ctm_suite_a_part2()
-        run_azahar_ctm(app_path, ctm_a2, [(5.2, "a02_fileselect_saved.png"), (9.2, "a03_fileselect_erased.png")], 12.0)
-        check_azahar_log("Suite A2")
-        audit_sdmc_logs("Suite A2")
+            clear_sdmc_logs()
+            ctm_a2 = build_ctm_suite_a_part2()
+            run_azahar_ctm(app_path, ctm_a2, [(10.0, "a02_fileselect_saved.png"), (14.0, "a03_fileselect_erased.png")], 17.0)
+            check_azahar_log("Suite A2")
+            audit_sdmc_logs("Suite A2")
 
-        # Suite B: Dungeon Moveset, Attire + Pants, FullMap
-        print("\n=== Suite B: Dungeon Moveset, Attire+Pants & FullMap ===")
-        clear_sdmc_logs()
-        ctm_b = build_ctm_suite_b()
-        run_azahar_ctm(app_path, ctm_b, [
-            (11.0, "b01_dungeon_hud.png"),
-            (12.8, "b01b_upgrades.png"),
-            (16.5, "b02_attire_pants.png"),
-            (20.5, "b03_dungeon_fullmap.png"),
-            (23.0, "b04_dungeon_run.png"),
-            (24.75, "b05_dungeon_jump.png"),
-            (26.5, "b06_dungeon_crouch.png"),
-        ], 30.0)
-        check_azahar_log("Suite B")
-        audit_sdmc_logs("Suite B")
+            # Suite B: Dungeon Moveset, Attire + Pants, FullMap
+            print("\n=== Suite B: Dungeon Moveset, Attire+Pants & FullMap ===")
+            clear_sdmc_logs()
+            ctm_b = build_ctm_suite_b()
+            run_azahar_ctm(app_path, ctm_b, [
+                (16.5, "b01_dungeon_hud.png"),
+                (18.3, "b01b_upgrades.png"),
+                (22.0, "b02_attire_pants.png"),
+                (26.0, "b03_dungeon_fullmap.png"),
+                (28.5, "b04_dungeon_run.png"),
+                (30.25, "b05_dungeon_jump.png"),
+                (32.0, "b06_dungeon_crouch.png"),
+            ], 36.0)
+            check_azahar_log("Suite B")
+            audit_sdmc_logs("Suite B")
 
-        # Suite C: All 9 Zones + Stereo 3D SBS + 36-Transition Stress Loop
-        print("\n=== Suite C: Stereo 3D SBS All 9 Zones & 36-Transition Stress ===")
-        if orig_cfg:
-            AZAHAR_CFG.write_text(patch_azahar_cfg(orig_cfg, False, 1, 50, 4))
-        clear_sdmc_logs()
-        ctm_c = build_ctm_suite_c()
-        run_azahar_ctm(app_path, ctm_c, [
-            (11.0, "c00_dungeon_3d.png"),
-            (14.8, "c01_lowercastle_3d.png"),
-            (19.0, "c02_exterior_3d.png"),
-            (23.2, "c03_library_3d.png"),
-            (27.5, "c04_caves_3d.png"),
-            (32.8, "c05_theatre_3d.png"),
-            (37.5, "c06_tower_3d.png"),
-            (42.0, "c07_upper_3d.png"),
-            (46.2, "c08_princess_3d.png"),
-        ], 76.0)
-        check_azahar_log("Suite C")
-        audit_sdmc_logs("Suite C")
+            # Suite C: All 9 Zones + Stereo 3D SBS + 36-Transition Stress Loop
+            print("\n=== Suite C: Stereo 3D SBS All 9 Zones & 36-Transition Stress ===")
+            if orig_cfg:
+                AZAHAR_CFG.write_text(patch_azahar_cfg(orig_cfg, False, 1, 50, 4))
+            clear_sdmc_logs()
+            ctm_c = build_ctm_suite_c()
+            run_azahar_ctm(app_path, ctm_c, [
+                (16.5, "c00_dungeon_3d.png"),
+                (20.3, "c01_lowercastle_3d.png"),
+                (24.5, "c02_exterior_3d.png"),
+                (28.7, "c03_library_3d.png"),
+                (33.0, "c04_caves_3d.png"),
+                (38.3, "c05_theatre_3d.png"),
+                (43.0, "c06_tower_3d.png"),
+                (47.5, "c07_upper_3d.png"),
+                (51.7, "c08_princess_3d.png"),
+            ], 84.0)
+            check_azahar_log("Suite C")
+            audit_sdmc_logs("Suite C")
+            ev_logs = sorted(SDMC_LOGS.glob("*_events.log"))
+            assert ev_logs, "Missing events.log for Suite C"
+            ev_txt = ev_logs[-1].read_text(errors="ignore")
+            if "src=SDMC" not in ev_txt:
+                raise RuntimeError("Suite C failed: expected src=SDMC in events.log header")
+            zone_load_lines = [l for l in ev_txt.splitlines() if "ZONE_LOAD " in l]
+            print(f"  [C] ZONE_LOAD count = {len(zone_load_lines)}")
+            if len(zone_load_lines) < 12:
+                raise RuntimeError(f"Suite C failed: expected >= 12 ZONE_LOAD events, got {len(zone_load_lines)}")
+            required_zones = (
+                "Dungeon", "LowerCastle", "Exterior", "Library",
+                "Caves", "Theatre", "Tower", "Upper", "PrincessCh",
+            )
+            missing_zones = [z for z in required_zones if not any(f"-> {z} " in l for l in zone_load_lines)]
+            if missing_zones:
+                raise RuntimeError(f"Suite C failed: missing ZONE_LOAD for {missing_zones}")
 
         # Suite D: Software Renderer
         print("\n=== Suite D: Software Renderer Spot-Check ===")
@@ -452,10 +470,10 @@ def main() -> int:
         clear_sdmc_logs()
         ctm_d = build_ctm_suite_d()
         run_azahar_ctm(app_path, ctm_d, [
-            (4.0, "d01_sw_title.png"),
-            (54.0, "d02_sw_dungeon.png"),
-            (58.0, "d03_sw_dungeon_sweep.png"),
-        ], 60.0)
+            (8.0, "d01_sw_title.png"),
+            (60.0, "d02_sw_dungeon.png"),
+            (64.0, "d03_sw_dungeon_sweep.png"),
+        ], 67.0)
         check_azahar_log("Suite D")
 
         # Suite E: Dungeon First-Area Regression (Slide Gap, Axes, Climb Pole, Camera Sweeps)
@@ -468,40 +486,51 @@ def main() -> int:
         write_synthetic_save_slot(0, (-12.5, 25.5, -145.0), 1.5707963, 0x05)  # DreamBreaker | Slide
         clear_sdmc_logs()
         run_azahar_ctm(app_path, build_ctm_suite_e_rm10(), [
-            (11.0, "e01_rm10_axes.png"),
-            (13.4, "e02_rm10_slide_pass.png"),
-        ], 15.0)
+            (16.7, "e01_rm10_axes.png"),
+            (19.1, "e02_rm10_slide_pass.png"),
+        ], 21.0)
         check_azahar_log("Suite E1")
         audit_sdmc_logs("Suite E1")
         csvs = sorted(SDMC_LOGS.glob("*_frames.csv"))
         assert csvs, "Missing frames.csv for Suite E1"
-        max_px = max(float(r["px_m"]) for r in csv.DictReader(csvs[-1].open()))
-        print(f"  [E1] Room 10 max px_m = {max_px:.2f} (requires > -6.50 to clear 0.69m slide gap)")
-        if max_px <= -6.5:
-            raise RuntimeError(f"Suite E1 failed: Sybil did not pass 0.69m slide gap (max_px={max_px:.2f})")
+        e1_rows = list(csv.DictReader(csvs[-1].open()))
+        in_game_px = [float(r["px_m"]) for r in e1_rows if float(r["px_m"]) != 0.0]
+        if not in_game_px:
+            raise RuntimeError("Suite E1 failed: player never spawned into Dungeon (all px_m == 0.0)")
+        min_px, max_px = min(in_game_px), max(in_game_px)
+        print(f"  [E1] Room 10 px_m range = [{min_px:.2f} .. {max_px:.2f}] (requires min < -10.0 and max > -6.50)")
+        if min_px >= -10.0 or max_px <= -6.5:
+            raise RuntimeError(f"Suite E1 failed: Sybil did not start/pass 0.69m slide gap (px_m=[{min_px:.2f}..{max_px:.2f}])")
 
         # E2: Room 6 Climb Pole
         shutil.rmtree(TITLE_DIR / "data", ignore_errors=True)
         write_synthetic_save_slot(0, (-16.8, 20.0, -122.5), 1.5707963, 0x01)
         clear_sdmc_logs()
         run_azahar_ctm(app_path, build_ctm_suite_e_rm6(), [
-            (10.2, "e03_rm6_pole.png"),
-            (13.0, "e04_rm6_pole_climb.png"),
-        ], 14.5)
+            (15.9, "e03_rm6_pole.png"),
+            (18.7, "e04_rm6_pole_climb.png"),
+        ], 20.5)
         check_azahar_log("Suite E2")
         audit_sdmc_logs("Suite E2")
+        e2_csvs = sorted(SDMC_LOGS.glob("*_frames.csv"))
+        assert e2_csvs, "Missing frames.csv for Suite E2"
+        e2_rows = list(csv.DictReader(e2_csvs[-1].open()))
+        max_py = max((float(r["py_m"]) for r in e2_rows), default=0.0)
+        print(f"  [E2] Room 6 max py_m = {max_py:.2f} (requires > 20.50)")
+        if max_py <= 20.5:
+            raise RuntimeError(f"Suite E2 failed: Sybil did not climb 8m pole (max_py={max_py:.2f})")
 
         # E3: Room 2 & Room 17 Camera Sweeps
         shutil.rmtree(TITLE_DIR / "data", ignore_errors=True)
         write_synthetic_save_slot(0, (27.95, 6.0, -1.25), 0.0, 0x01)
         clear_sdmc_logs()
-        run_azahar_ctm(app_path, build_ctm_suite_e_sweeps(), [(11.5, "e05_rm2_sweep.png")], 13.0)
+        run_azahar_ctm(app_path, build_ctm_suite_e_sweeps(), [(17.2, "e05_rm2_sweep.png")], 19.0)
         check_azahar_log("Suite E3a")
 
         shutil.rmtree(TITLE_DIR / "data", ignore_errors=True)
         write_synthetic_save_slot(0, (-58.65, 16.0, -104.39), 0.8, 0x01)
         clear_sdmc_logs()
-        run_azahar_ctm(app_path, build_ctm_suite_e_sweeps(), [(11.5, "e06_rm17_corner.png")], 13.0)
+        run_azahar_ctm(app_path, build_ctm_suite_e_sweeps(), [(17.2, "e06_rm17_corner.png")], 19.0)
         check_azahar_log("Suite E3b")
 
         print("\n=== ALL CIA AZAHAR SUITES PASSED! ===")

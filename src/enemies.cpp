@@ -13,14 +13,14 @@ struct ArchAssets {
 };
 
 constexpr ArchAssets kArch[EnemySystem::kNumArchetypes] = {
-    {"romfs:/skel/enemy_egg.p3sk",     "romfs:/anim/egg_idle.p3an",     "romfs:/anim/egg_walk.p3an",     "romfs:/anim/egg_walk.p3an"},
-    {"romfs:/skel/enemy_horn.p3sk",    "romfs:/anim/horn_idle.p3an",    "romfs:/anim/horn_idle.p3an",    "romfs:/anim/horn_atk.p3an"},
-    {"romfs:/skel/enemy_maid.p3sk",    "romfs:/anim/maid_cast.p3an",    "romfs:/anim/maid_cast.p3an",    "romfs:/anim/maid_atk1.p3an"},
-    {"romfs:/skel/enemy_statue.p3sk",  "romfs:/anim/statue_idle.p3an",  "romfs:/anim/statue_walk.p3an",  "romfs:/anim/statue_atk1.p3an"},
-    {"romfs:/skel/enemy_sword.p3sk",   "romfs:/anim/sword_idle.p3an",   "romfs:/anim/sword_walk.p3an",   "romfs:/anim/sword_spin.p3an"},
-    {"romfs:/skel/enemy_trimask.p3sk", "romfs:/anim/trimask_anim.p3an", "romfs:/anim/trimask_anim.p3an", "romfs:/anim/trimask_anim.p3an"},
-    {"romfs:/skel/enemy_ward.p3sk",    "romfs:/anim/ward_anim.p3an",    "romfs:/anim/ward_anim.p3an",    "romfs:/anim/ward_anim.p3an"},
-    {"romfs:/skel/enemy_wheel.p3sk",   "romfs:/anim/wheel_anim.p3an",   "romfs:/anim/wheel_anim.p3an",   "romfs:/anim/wheel_anim.p3an"},
+    {"skel/enemy_egg.p3sk",     "anim/egg_idle.p3an",     "anim/egg_walk.p3an",     "anim/egg_walk.p3an"},
+    {"skel/enemy_horn.p3sk",    "anim/horn_idle.p3an",    "anim/horn_idle.p3an",    "anim/horn_atk.p3an"},
+    {"skel/enemy_maid.p3sk",    "anim/maid_cast.p3an",    "anim/maid_cast.p3an",    "anim/maid_atk1.p3an"},
+    {"skel/enemy_statue.p3sk",  "anim/statue_idle.p3an",  "anim/statue_walk.p3an",  "anim/statue_atk1.p3an"},
+    {"skel/enemy_sword.p3sk",   "anim/sword_idle.p3an",   "anim/sword_walk.p3an",   "anim/sword_spin.p3an"},
+    {"skel/enemy_trimask.p3sk", "anim/trimask_anim.p3an", "anim/trimask_anim.p3an", "anim/trimask_anim.p3an"},
+    {"skel/enemy_ward.p3sk",    "anim/ward_anim.p3an",    "anim/ward_anim.p3an",    "anim/ward_anim.p3an"},
+    {"skel/enemy_wheel.p3sk",   "anim/wheel_anim.p3an",   "anim/wheel_anim.p3an",   "anim/wheel_anim.p3an"},
 };
 } // namespace
 

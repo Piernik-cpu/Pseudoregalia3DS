@@ -1,9 +1,12 @@
 #include "notes.h"
+#include "asset_path.h"
 #include <cstdio>
 #include <cstring>
 
-bool NotesDB::load(const char* romfsPath) {
-    FILE* f = std::fopen(romfsPath, "rb");
+bool NotesDB::load(const char* assetPath) {
+    char fullPath[128];
+    AssetPath::resolve(assetPath, fullPath, sizeof(fullPath));
+    FILE* f = std::fopen(fullPath, "rb");
     if (!f) return false;
     char magic[4]{};
     uint32_t cnt = 0;

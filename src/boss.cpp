@@ -15,14 +15,14 @@ void KeeperBoss::shutdown() {
 
 bool KeeperBoss::ensureLoaded(TexCache& texCache) {
     if (loaded_) return false;
-    if (mesh_.load("romfs:/skel/enemy_keeper.p3sk")) {
-        if (!idle_.load("romfs:/anim/keeper_idle.p3an")) idle_.load("romfs:/anim/statue_idle.p3an");
-        walk_.load("romfs:/anim/keeper_walk.p3an");
-        atk1_.load("romfs:/anim/statue_atk1.p3an");
-        if (!atk2_.load("romfs:/anim/keeper_jumpattack.p3an")) atk2_.load("romfs:/anim/statue_atk2.p3an");
-        atkRev_.load("romfs:/anim/keeper_atk_rev.p3an");
-        charge_.load("romfs:/anim/keeper_charge.p3an");
-        wake_.load("romfs:/anim/keeper_intro.p3an");
+    if (mesh_.load("skel/enemy_keeper.p3sk")) {
+        if (!idle_.load("anim/keeper_idle.p3an")) idle_.load("anim/statue_idle.p3an");
+        walk_.load("anim/keeper_walk.p3an");
+        atk1_.load("anim/statue_atk1.p3an");
+        if (!atk2_.load("anim/keeper_jumpattack.p3an")) atk2_.load("anim/statue_atk2.p3an");
+        atkRev_.load("anim/keeper_atk_rev.p3an");
+        charge_.load("anim/keeper_charge.p3an");
+        wake_.load("anim/keeper_intro.p3an");
         mesh_.preloadTextures(texCache);
         loaded_ = true;
         return true;
@@ -311,16 +311,16 @@ void PrincessBoss::loadFromZone(const Zone& zone, bool alreadyDefeated, TexCache
     }
 
     if (found && !alreadyDefeated && !meshLoaded_) {
-        if (mesh_.load("romfs:/skel/princess.p3sk")) {
-            idle_.load("romfs:/anim/princess_idle.p3an");
-            clap_.load("romfs:/anim/princess_clap.p3an");
-            fire1_.load("romfs:/anim/princess_fire1.p3an");
-            fireSpin_.load("romfs:/anim/princess_firespin.p3an");
-            charge_.load("romfs:/anim/princess_charge.p3an");
-            hurt_.load("romfs:/anim/princess_hurt.p3an");
-            melee1_.load("romfs:/anim/princess_melee1.p3an");
-            melee2_.load("romfs:/anim/princess_melee2.p3an");
-            spin_.load("romfs:/anim/princess_spin.p3an");
+        if (mesh_.load("skel/princess.p3sk")) {
+            idle_.load("anim/princess_idle.p3an");
+            clap_.load("anim/princess_clap.p3an");
+            fire1_.load("anim/princess_fire1.p3an");
+            fireSpin_.load("anim/princess_firespin.p3an");
+            charge_.load("anim/princess_charge.p3an");
+            hurt_.load("anim/princess_hurt.p3an");
+            melee1_.load("anim/princess_melee1.p3an");
+            melee2_.load("anim/princess_melee2.p3an");
+            spin_.load("anim/princess_spin.p3an");
             mesh_.preloadTextures(texCache);
             meshLoaded_ = true;
         }

@@ -1,4 +1,5 @@
 #include "actors.h"
+#include "asset_path.h"
 #include "zone_manager.h"
 #include <cstdio>
 #include <cstring>
@@ -16,8 +17,8 @@ void WorldActors::flagSet(WorldFlags& fl, int zoneIdx, int actorIdx) {
 }
 
 bool WorldActors::initGraphics() {
-    goatlingIdle_.load("romfs:/anim/goatling_idle.p3an");
-    goatlingTalk_.load("romfs:/anim/goatling_talk.p3an");
+    goatlingIdle_.load("anim/goatling_idle.p3an");
+    goatlingTalk_.load("anim/goatling_talk.p3an");
     return true;
 }
 
@@ -26,9 +27,11 @@ void WorldActors::shutdownGraphics() {
     hasGoatlings_ = false;
 }
 
-bool WorldActors::loadDialogues(const char* romfsPath) {
+bool WorldActors::loadDialogues(const char* assetPath) {
     dialogues_.clear();
-    FILE* f = std::fopen(romfsPath, "rb");
+    char fullPath[128];
+    AssetPath::resolve(assetPath, fullPath, sizeof(fullPath));
+    FILE* f = std::fopen(fullPath, "rb");
     if (!f) return false;
     char magic[4]{};
     uint32_t cnt = 0;
@@ -137,7 +140,7 @@ void WorldActors::loadFromZone(const Zone& zone, int zoneIndex, const WorldFlags
 
     // Lazy-load Goatling NPC skeletal mesh only in zones with NPCs
     if (needGoat && !hasGoatlings_) {
-        hasGoatlings_ = goatlingMesh_.load("romfs:/skel/goatling.p3sk");
+        hasGoatlings_ = goatlingMesh_.load("skel/goatling.p3sk");
         if (hasGoatlings_) goatlingMesh_.preloadTextures(texCache);
     } else if (!needGoat && hasGoatlings_) {
         goatlingMesh_.shutdown();

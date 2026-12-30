@@ -1,4 +1,5 @@
 #include "o3ds_logger.h"
+#include "asset_path.h"
 #include "o3ds_remote.h"
 #include "save_system.h"
 #include <algorithm>
@@ -228,6 +229,7 @@ const char* stateNameStr(uint8_t st) {
         case 5:  return "Ending";
         case 6:  return "Credits";
         case 7:  return "ThankYou";
+        case 8:  return "MissingAssets";
         default: return "?";
     }
 }
@@ -583,6 +585,12 @@ void O3dsLogger::writeBootHeader(Result romfsRc, u8 model, uint32_t clusterSize,
         }
     }
     w.putStr("RomFS: rc=0x"); w.putHex32(uint32_t(romfsRc)); w.putStr(" ver="); w.putStr(romVer); w.putChar('\n');
+    w.putStr("Assets: status="); w.putStr(AssetPath::statusName());
+    w.putStr(" src="); w.putStr(AssetPath::status() != AssetStatus::Ok ? "NONE" : (AssetPath::isUsingRomfsFallback() ? "ROMFS" : "SDMC"));
+    w.putStr(" root="); w.putStr(AssetPath::root());
+    w.putStr(" ver="); w.putStr(AssetPath::manifestVersion()[0] ? AssetPath::manifestVersion() : "none");
+    w.putStr(" dsp="); w.putU32(AssetPath::hasDspFirm() ? 1u : 0u);
+    w.putChar('\n');
 
     // Hardware / model / region / lang
     u8 region = 0xFF, lang = 0xFF;

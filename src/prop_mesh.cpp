@@ -1,4 +1,5 @@
 #include "prop_mesh.h"
+#include "asset_path.h"
 #include "o3ds_logger.h"
 #include <3ds.h>
 #include <cstdio>
@@ -6,33 +7,33 @@
 
 const char* PropMeshCache::pathForId(int id) {
     static const char* kPaths[(int)PropId::Count] = {
-        "romfs:/props/sky_sphere.p3sm",
-        "romfs:/props/upgrade_orb.p3sm",
-        "romfs:/props/jump_bubble.p3sm",
-        "romfs:/props/silver_orb.p3sm",
-        "romfs:/props/enemy_orb.p3sm",
-        "romfs:/props/bounce_hitter.p3sm",
-        "romfs:/props/hp_hitable.p3sm",
-        "romfs:/props/trial_gate.p3sm",
-        "romfs:/props/force_wall.p3sm",
-        "romfs:/props/save_crystal.p3sm",
-        "romfs:/props/small_key.p3sm",
-        "romfs:/props/big_key.p3sm",
-        "romfs:/props/locked_door.p3sm",
-        "romfs:/props/door_lock.p3sm",
-        "romfs:/props/axe_swing.p3sm",
-        "romfs:/props/axe_top.p3sm",
-        "romfs:/props/stalactite.p3sm",
-        "romfs:/props/chain_plane.p3sm",
-        "romfs:/props/climb_pole.p3sm",
-        "romfs:/props/moving_block.p3sm",
-        "romfs:/props/first_mirror.p3sm",
-        "romfs:/props/rest_chair.p3sm",
-        "romfs:/props/breakable_block.p3sm",
-        "romfs:/props/main_weapon.p3sm",
-        "romfs:/props/keeper_sword.p3sm",
-        "romfs:/props/lever.p3sm",
-        "romfs:/props/megadoor.p3sm",
+        "props/sky_sphere.p3sm",
+        "props/upgrade_orb.p3sm",
+        "props/jump_bubble.p3sm",
+        "props/silver_orb.p3sm",
+        "props/enemy_orb.p3sm",
+        "props/bounce_hitter.p3sm",
+        "props/hp_hitable.p3sm",
+        "props/trial_gate.p3sm",
+        "props/force_wall.p3sm",
+        "props/save_crystal.p3sm",
+        "props/small_key.p3sm",
+        "props/big_key.p3sm",
+        "props/locked_door.p3sm",
+        "props/door_lock.p3sm",
+        "props/axe_swing.p3sm",
+        "props/axe_top.p3sm",
+        "props/stalactite.p3sm",
+        "props/chain_plane.p3sm",
+        "props/climb_pole.p3sm",
+        "props/moving_block.p3sm",
+        "props/first_mirror.p3sm",
+        "props/rest_chair.p3sm",
+        "props/breakable_block.p3sm",
+        "props/main_weapon.p3sm",
+        "props/keeper_sword.p3sm",
+        "props/lever.p3sm",
+        "props/megadoor.p3sm",
     };
     if (id < 0 || id >= (int)PropId::Count) return nullptr;
     return kPaths[id];
@@ -56,8 +57,10 @@ void PropMeshCache::shutdown() {
 bool PropMeshCache::ensureLoaded(int id, TexCache& texCache) {
     if (id < 0 || id >= (int)PropId::Count) return false;
     if (props_[id].loaded) return true;
-    const char* path = pathForId(id);
-    if (!path) return false;
+    const char* relPath = pathForId(id);
+    if (!relPath) return false;
+    char path[128];
+    AssetPath::resolve(relPath, path, sizeof(path));
 
     FILE* f = std::fopen(path, "rb");
     if (!f) {

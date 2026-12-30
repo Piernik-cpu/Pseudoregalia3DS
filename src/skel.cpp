@@ -1,4 +1,5 @@
 #include "skel.h"
+#include "asset_path.h"
 #include "o3ds_logger.h"
 #include <3ds.h>
 #include <cstdio>
@@ -6,16 +7,23 @@
 #include <cmath>
 #include <algorithm>
 
-bool AnimClip::load(const char* romfsPath) {
-    FILE* f = std::fopen(romfsPath, "rb");
+namespace {
+char sSkelIoBuf[65536];
+} // namespace
+
+bool AnimClip::load(const char* assetPath) {
+    char fullPath[128];
+    AssetPath::resolve(assetPath, fullPath, sizeof(fullPath));
+    FILE* f = std::fopen(fullPath, "rb");
     if (!f) {
-        O3dsLogger::instance().logAssetError("AnimClip::fopen", 1, romfsPath);
+        O3dsLogger::instance().logAssetError("AnimClip::fopen", 1, fullPath);
         return false;
     }
+    std::setvbuf(f, sSkelIoBuf, _IOFBF, sizeof(sSkelIoBuf));
     P3ANHeader hdr{};
     if (std::fread(&hdr, sizeof(hdr), 1, f) != 1 || std::memcmp(hdr.magic, "P3AN", 4) != 0) {
         std::fclose(f);
-        O3dsLogger::instance().logAssetError("AnimClip::hdr", 2, romfsPath);
+        O3dsLogger::instance().logAssetError("AnimClip::hdr", 2, fullPath);
         return false;
     }
     numBones = hdr.numBones;
@@ -26,7 +34,7 @@ bool AnimClip::load(const char* romfsPath) {
         std::vector<uint8_t> rawFlags(padFlags, 0);
         if (std::fread(rawFlags.data(), 1, padFlags, f) != padFlags) {
             std::fclose(f);
-            O3dsLogger::instance().logAssetError("AnimClip::flags", 4, romfsPath);
+            O3dsLogger::instance().logAssetError("AnimClip::flags", 4, fullPath);
             return false;
         }
         boneFlags.assign(rawFlags.begin(), rawFlags.begin() + numBones);
@@ -37,25 +45,28 @@ bool AnimClip::load(const char* romfsPath) {
     frames.resize(cnt);
     if (std::fread(frames.data(), sizeof(P3ANBonePose), cnt, f) != cnt) {
         std::fclose(f);
-        O3dsLogger::instance().logAssetError("AnimClip::read", 3, romfsPath);
+        O3dsLogger::instance().logAssetError("AnimClip::read", 3, fullPath);
         return false;
     }
     std::fclose(f);
     return true;
 }
 
-bool SkelMesh::load(const char* romfsPath) {
+bool SkelMesh::load(const char* assetPath) {
     shutdown();
-    FILE* f = std::fopen(romfsPath, "rb");
+    char fullPath[128];
+    AssetPath::resolve(assetPath, fullPath, sizeof(fullPath));
+    FILE* f = std::fopen(fullPath, "rb");
     if (!f) {
-        O3dsLogger::instance().logAssetError("SkelMesh::fopen", 1, romfsPath);
+        O3dsLogger::instance().logAssetError("SkelMesh::fopen", 1, fullPath);
         return false;
     }
+    std::setvbuf(f, sSkelIoBuf, _IOFBF, sizeof(sSkelIoBuf));
 
     P3SKHeader hdr{};
     if (std::fread(&hdr, sizeof(hdr), 1, f) != 1 || std::memcmp(hdr.magic, "P3SK", 4) != 0) {
         std::fclose(f);
-        O3dsLogger::instance().logAssetError("SkelMesh::hdr", 2, romfsPath);
+        O3dsLogger::instance().logAssetError("SkelMesh::hdr", 2, fullPath);
         return false;
     }
 
@@ -72,7 +83,7 @@ bool SkelMesh::load(const char* romfsPath) {
 
     if (std::fread(bones_.data(), sizeof(P3SKBone), hdr.numBones, f) != hdr.numBones) {
         std::fclose(f);
-        O3dsLogger::instance().logAssetError("SkelMesh::bones", 3, romfsPath);
+        O3dsLogger::instance().logAssetError("SkelMesh::bones", 3, fullPath);
         return false;
     }
 
@@ -82,7 +93,7 @@ bool SkelMesh::load(const char* romfsPath) {
         P3SKBatchHeader bh{};
         if (std::fread(&bh, sizeof(bh), 1, f) != 1) {
             std::fclose(f);
-            O3dsLogger::instance().logAssetError("SkelMesh::bh", 4, romfsPath);
+            O3dsLogger::instance().logAssetError("SkelMesh::bh", 4, fullPath);
             return false;
         }
 
@@ -99,18 +110,18 @@ bool SkelMesh::load(const char* romfsPath) {
         b.ibo = (uint16_t*)linearMemAlign(ibytesAligned, 16);
         if (!b.vbo || !b.ibo) {
             std::fclose(f);
-            O3dsLogger::instance().logAssetError("SkelMesh::oom", int32_t(vbytes + ibytesAligned), romfsPath);
+            O3dsLogger::instance().logAssetError("SkelMesh::oom", int32_t(vbytes + ibytesAligned), fullPath);
             return false;
         }
 
         if (std::fread(b.vbo, 1, vbytes, f) != vbytes) {
             std::fclose(f);
-            O3dsLogger::instance().logAssetError("SkelMesh::vbo", 5, romfsPath);
+            O3dsLogger::instance().logAssetError("SkelMesh::vbo", 5, fullPath);
             return false;
         }
         if (std::fread(b.ibo, 1, ibytesAligned, f) != ibytesAligned) {
             std::fclose(f);
-            O3dsLogger::instance().logAssetError("SkelMesh::ibo", 6, romfsPath);
+            O3dsLogger::instance().logAssetError("SkelMesh::ibo", 6, fullPath);
             return false;
         }
         GSPGPU_FlushDataCache(b.vbo, vbytes);

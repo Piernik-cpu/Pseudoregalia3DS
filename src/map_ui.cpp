@@ -1,9 +1,14 @@
 #include "map_ui.h"
+#include "asset_path.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
 #include <cstdlib>
 #include <algorithm>
+
+namespace {
+char sMapIoBuf[32768];
+} // namespace
 
 bool BottomMapUI::init() {
     textBuf_ = C2D_TextBufNew(2048);
@@ -49,9 +54,11 @@ bool BottomMapUI::loadZoneMap(const char* zoneName, int zoneIndex) {
         return true;
     }
 
-    char texPath[96], metaPath[96];
-    std::snprintf(texPath, sizeof(texPath), "romfs:/maps/%s_full.t3x", zoneName);
-    std::snprintf(metaPath, sizeof(metaPath), "romfs:/maps/%s_rooms.bin", zoneName);
+    char relTex[64], relMeta[64], texPath[128], metaPath[128];
+    std::snprintf(relTex, sizeof(relTex), "maps/%s_full.t3x", zoneName);
+    std::snprintf(relMeta, sizeof(relMeta), "maps/%s_rooms.bin", zoneName);
+    AssetPath::resolve(relTex, texPath, sizeof(texPath));
+    AssetPath::resolve(relMeta, metaPath, sizeof(metaPath));
 
     FILE* fm = std::fopen(metaPath, "rb");
     if (fm) {
@@ -80,6 +87,7 @@ bool BottomMapUI::loadZoneMap(const char* zoneName, int zoneIndex) {
 
     FILE* ft = std::fopen(texPath, "rb");
     if (!ft) return false;
+    std::setvbuf(ft, sMapIoBuf, _IOFBF, sizeof(sMapIoBuf));
     Tex3DS_Texture t3x = Tex3DS_TextureImportStdio(ft, &mapTex_, nullptr, false);
     std::fclose(ft);
     if (!t3x) return false;

@@ -29,6 +29,7 @@
 #include "map_ui.h"
 #include "o3ds_logger.h"
 #include "o3ds_remote.h"
+#include "asset_path.h"
 
 namespace {
 constexpr u32 kDisplayTransferFlags565 =
@@ -42,40 +43,40 @@ constexpr float kNearZ      = 0.18f;
 constexpr float kScreenDist = 4.2f;
 
 constexpr const char* kSybilAnimFiles[(int)PlayerAnimState::Count] = {
-    "romfs:/anim/sybil_idle.p3an",
-    "romfs:/anim/sybil_run.p3an",
-    "romfs:/anim/sybil_jump.p3an",
-    "romfs:/anim/sybil_fall.p3an",
-    "romfs:/anim/sybil_slide.p3an",
-    "romfs:/anim/sybil_longjump.p3an",
-    "romfs:/anim/sybil_backflip.p3an",
-    "romfs:/anim/sybil_highjump.p3an",
-    "romfs:/anim/sybil_crouch.p3an",
-    "romfs:/anim/sybil_plunge.p3an",
-    "romfs:/anim/sybil_wallkick.p3an",
-    "romfs:/anim/sybil_wallride_l.p3an",
-    "romfs:/anim/sybil_wallride_r.p3an",
-    "romfs:/anim/sybil_atk1.p3an",
-    "romfs:/anim/sybil_atk2.p3an",
-    "romfs:/anim/sybil_atk3.p3an",
-    "romfs:/anim/sybil_throw.p3an",
-    "romfs:/anim/sybil_heal.p3an",
-    "romfs:/anim/sybil_sit.p3an",
-    "romfs:/anim/sybil_land.p3an",
-    "romfs:/anim/sybil_hardland.p3an",
-    "romfs:/anim/sybil_polegrab.p3an",
-    "romfs:/anim/sybil_poleclimb.p3an",
-    "romfs:/anim/sybil_poledescend.p3an",
-    "romfs:/anim/sybil_poleperch.p3an",
-    "romfs:/anim/sybil_ledgegrab.p3an",
-    "romfs:/anim/sybil_ledgejump.p3an",
-    "romfs:/anim/sybil_bunnyhop.p3an",
-    "romfs:/anim/sybil_dropatk.p3an",
-    "romfs:/anim/sybil_atk_gl1.p3an",
-    "romfs:/anim/sybil_atk_gl2.p3an",
-    "romfs:/anim/sybil_guard.p3an",
-    "romfs:/anim/sybil_flinch.p3an",
-    "romfs:/anim/sybil_knockback.p3an",
+    "anim/sybil_idle.p3an",
+    "anim/sybil_run.p3an",
+    "anim/sybil_jump.p3an",
+    "anim/sybil_fall.p3an",
+    "anim/sybil_slide.p3an",
+    "anim/sybil_longjump.p3an",
+    "anim/sybil_backflip.p3an",
+    "anim/sybil_highjump.p3an",
+    "anim/sybil_crouch.p3an",
+    "anim/sybil_plunge.p3an",
+    "anim/sybil_wallkick.p3an",
+    "anim/sybil_wallride_l.p3an",
+    "anim/sybil_wallride_r.p3an",
+    "anim/sybil_atk1.p3an",
+    "anim/sybil_atk2.p3an",
+    "anim/sybil_atk3.p3an",
+    "anim/sybil_throw.p3an",
+    "anim/sybil_heal.p3an",
+    "anim/sybil_sit.p3an",
+    "anim/sybil_land.p3an",
+    "anim/sybil_hardland.p3an",
+    "anim/sybil_polegrab.p3an",
+    "anim/sybil_poleclimb.p3an",
+    "anim/sybil_poledescend.p3an",
+    "anim/sybil_poleperch.p3an",
+    "anim/sybil_ledgegrab.p3an",
+    "anim/sybil_ledgejump.p3an",
+    "anim/sybil_bunnyhop.p3an",
+    "anim/sybil_dropatk.p3an",
+    "anim/sybil_atk_gl1.p3an",
+    "anim/sybil_atk_gl2.p3an",
+    "anim/sybil_guard.p3an",
+    "anim/sybil_flinch.p3an",
+    "anim/sybil_knockback.p3an",
 };
 
 void prepareC2D(bool hasDepth) {
@@ -151,18 +152,18 @@ bool loadSybilOutfit(SkelMesh& sybil, TexCache& texCache, int outfitIdx, uint8_t
     // "Give Sybil Pants" visibly equips Big Pants mesh (outfit_4) when Basic Vest (0) is selected
     int meshIdx = (pantsToggle != 0 && outfitIdx == 0) ? 4 : std::clamp(outfitIdx, 0, 11);
     char opath[64];
-    std::snprintf(opath, sizeof(opath), "romfs:/skel/outfit_%d.p3sk", meshIdx);
+    std::snprintf(opath, sizeof(opath), "skel/outfit_%d.p3sk", meshIdx);
     bool ok = sybil.load(opath);
     if (ok) sybil.preloadTextures(texCache, true);
     return ok;
 }
 
 void playMenuSfx(AudioSystem& audio, const MenuAction& mact) {
-    if (mact.navSfx)         audio.playSFX(SfxId::UiNav, 0.55f);
-    if (mact.selectSfx)      audio.playSFX(SfxId::UiSelect, 0.70f);
+    if (mact.navSfx)         { audio.playSFX(SfxId::UiNav, 0.55f);       O3dsRemote::instance().recordSfxEvent(1u << 14); }
+    if (mact.selectSfx)      { audio.playSFX(SfxId::UiSelect, 0.70f);    O3dsRemote::instance().recordSfxEvent(1u << 15); }
     if (mact.cancelSfx)      audio.playSFX(SfxId::UiCancel, 0.65f);
     if (mact.deleteSfx)      audio.playSFX(SfxId::DeleteSave, 0.80f);
-    if (mact.startGameSfx)   audio.playSFX(SfxId::StartGame, 0.85f);
+    if (mact.startGameSfx)   { audio.playSFX(SfxId::StartGame, 0.85f);   O3dsRemote::instance().recordSfxEvent(1u << 16); }
     if (mact.dialogueEndSfx) audio.playSFX(SfxId::DialogueEnd, 0.65f);
 }
 
@@ -178,6 +179,138 @@ int countFoundNotes(const GameProgression& prog, int total) {
         if (prog.hasNote(i)) ++c;
     }
     return c;
+}
+
+void drawSetupText(C2D_Font font, C2D_TextBuf buf, const char* str,
+                   float x, float y, float z, float sx, float sy, u32 col) {
+    C2D_Text txt;
+    if (font) C2D_TextFontParse(&txt, font, buf, str);
+    else C2D_TextParse(&txt, buf, str);
+    C2D_TextOptimize(&txt);
+    C2D_DrawText(&txt, C2D_WithColor, x, y, z, sx, sy, col);
+}
+
+void drawSetupCentered(C2D_Font font, C2D_TextBuf buf, const char* str,
+                       float cx, float y, float z, float sx, float sy, u32 col) {
+    C2D_Text txt;
+    if (font) C2D_TextFontParse(&txt, font, buf, str);
+    else C2D_TextParse(&txt, buf, str);
+    C2D_TextOptimize(&txt);
+    float w = 0.0f, h = 0.0f;
+    C2D_TextGetDimensions(&txt, sx, sy, &w, &h);
+    C2D_DrawText(&txt, C2D_WithColor, cx - w * 0.5f, y, z, sx, sy, col);
+}
+
+void readAppVersion(Result romfsRc, char* out, size_t cap) {
+    std::snprintf(out, cap, "%s", AssetPath::kAssetPackVersion);
+    if (R_FAILED(romfsRc)) return;
+    FILE* vf = std::fopen("romfs:/version.txt", "rb");
+    if (!vf) return;
+    char tmp[64]{};
+    size_t n = std::fread(tmp, 1, sizeof(tmp) - 1, vf);
+    std::fclose(vf);
+    tmp[n] = '\0';
+    for (size_t i = 0; i < n; ++i) {
+        if (tmp[i] == '\r' || tmp[i] == '\n') { tmp[i] = '\0'; break; }
+    }
+    if (tmp[0] != '\0') std::snprintf(out, cap, "%s", tmp);
+}
+
+void drawSetupTop(C2D_Font font, C2D_TextBuf buf, const char* appVer) {
+    const u32 bg      = C2D_Color32(0x14, 0x0E, 0x22, 0xFF);
+    const u32 panel   = C2D_Color32(0x1F, 0x16, 0x36, 0xFF);
+    const u32 gold    = C2D_Color32(0xD7, 0xB2, 0x5C, 0xFF);
+    const u32 cream   = C2D_Color32(0xF6, 0xEC, 0xCF, 0xFF);
+    const u32 sub     = C2D_Color32(0xC8, 0xC0, 0xDF, 0xFF);
+    const u32 okCol   = C2D_Color32(0x5B, 0xDF, 0x8A, 0xFF);
+    const u32 warnCol = C2D_Color32(0xF2, 0xB8, 0x4B, 0xFF);
+    const u32 errCol  = C2D_Color32(0xEF, 0x62, 0x6C, 0xFF);
+
+    C2D_DrawRectSolid(0, 0, 0.0f, 400, 240, bg);
+    C2D_DrawRectSolid(10, 10, 0.1f, 380, 220, gold);
+    C2D_DrawRectSolid(12, 12, 0.2f, 376, 216, panel);
+
+    drawSetupCentered(font, buf, "Pseudoregalia 3DS - Setup Required", 200.0f, 20.0f, 0.5f, 0.54f, 0.54f, gold);
+    char verLine[64];
+    std::snprintf(verLine, sizeof(verLine), "Build v%s  |  Clean-Room Engine (No Game Files)", appVer);
+    drawSetupCentered(font, buf, verLine, 200.0f, 42.0f, 0.5f, 0.34f, 0.34f, sub);
+    C2D_DrawRectSolid(24, 58, 0.3f, 352, 1, C2D_Color32(0x58, 0x44, 0x80, 0xFF));
+
+    AssetStatus st = AssetPath::status();
+    bool dirOk = (st != AssetStatus::MissingDir);
+    bool manOk = (st == AssetStatus::Ok);
+    bool dspOk = AssetPath::hasDspFirm();
+
+    auto drawRow = [&](float y, const char* badge, u32 badgeCol, const char* label, const char* detail) {
+        C2D_DrawRectSolid(24, y, 0.3f, 352, 46, C2D_Color32(0x16, 0x10, 0x28, 0xFF));
+        C2D_DrawRectSolid(24, y, 0.35f, 4, 46, badgeCol);
+        drawSetupText(font, buf, badge, 34.0f, y + 6.0f, 0.5f, 0.40f, 0.40f, badgeCol);
+        drawSetupText(font, buf, label, 120.0f, y + 6.0f, 0.5f, 0.40f, 0.40f, cream);
+        drawSetupText(font, buf, detail, 34.0f, y + 25.0f, 0.5f, 0.34f, 0.34f, sub);
+    };
+
+    drawRow(66.0f,
+            dirOk ? "[OK]" : "[MISSING]",
+            dirOk ? okCol : errCol,
+            "Assets Folder",
+            dirOk ? "sdmc:/3ds/Pseudoregalia3DS/assets/" : "Missing: sdmc:/3ds/Pseudoregalia3DS/assets/");
+
+    const char* manBadge = manOk ? "[OK]"
+                         : (st == AssetStatus::VersionMismatch ? "[OUTDATED]"
+                         : (st == AssetStatus::IncompletePack ? "[INCOMPLETE]" : "[MISSING]"));
+    u32 manCol = manOk ? okCol : (st == AssetStatus::VersionMismatch ? warnCol : errCol);
+    char manDetail[96];
+    if (st == AssetStatus::VersionMismatch) {
+        std::snprintf(manDetail, sizeof(manDetail), "Pack v%s != app v%s (rebuild assets)",
+                      AssetPath::manifestVersion()[0] ? AssetPath::manifestVersion() : "?",
+                      AssetPath::expectedVersion());
+    } else if (st == AssetStatus::IncompletePack) {
+        std::snprintf(manDetail, sizeof(manDetail), "Missing/bad: %s", AssetPath::missingFile());
+    } else if (st == AssetStatus::MissingManifest) {
+        std::snprintf(manDetail, sizeof(manDetail), "%s", AssetPath::manifestDetail());
+    } else if (st == AssetStatus::MissingDir) {
+        std::snprintf(manDetail, sizeof(manDetail), "Run Asset Builder to generate assets + manifest.bin");
+    } else {
+        std::snprintf(manDetail, sizeof(manDetail), "manifest.bin v%s verified", AssetPath::manifestVersion());
+    }
+    drawRow(119.0f, manBadge, manCol, "Asset Pack Manifest", manDetail);
+
+    drawRow(172.0f,
+            dspOk ? "[OK]" : "[MISSING]",
+            dspOk ? okCol : warnCol,
+            "Audio DSP Firmware",
+            dspOk ? "sdmc:/3ds/dspfirm.cdc found" : "L+Down+SELECT -> Misc -> Dump DSP firmware");
+}
+
+void drawSetupBottom(C2D_Font font, C2D_TextBuf buf) {
+    const u32 bg    = C2D_Color32(0x14, 0x0E, 0x22, 0xFF);
+    const u32 panel = C2D_Color32(0x1F, 0x16, 0x36, 0xFF);
+    const u32 gold  = C2D_Color32(0xD7, 0xB2, 0x5C, 0xFF);
+    const u32 cream = C2D_Color32(0xF6, 0xEC, 0xCF, 0xFF);
+    const u32 sub   = C2D_Color32(0xC8, 0xC0, 0xDF, 0xFF);
+
+    C2D_DrawRectSolid(0, 0, 0.0f, 320, 240, bg);
+    C2D_DrawRectSolid(8, 8, 0.1f, 304, 168, gold);
+    C2D_DrawRectSolid(10, 10, 0.2f, 300, 164, panel);
+
+    drawSetupCentered(font, buf, "How to Install Game Assets", 160.0f, 16.0f, 0.5f, 0.46f, 0.46f, gold);
+    drawSetupText(font, buf, "1. Own Pseudoregalia on Steam (no game", 18.0f, 40.0f, 0.5f, 0.36f, 0.36f, cream);
+    drawSetupText(font, buf, "   files are included in this CIA/3DSX).", 18.0f, 54.0f, 0.5f, 0.36f, 0.36f, sub);
+    drawSetupText(font, buf, "2. Download Pseudoregalia3DS-AssetBuilder:", 18.0f, 74.0f, 0.5f, 0.36f, 0.36f, cream);
+    drawSetupText(font, buf, "   github.com/Piernik-cpu/Pseudoregalia3DS", 18.0f, 88.0f, 0.5f, 0.33f, 0.33f, gold);
+    drawSetupText(font, buf, "3. Run it (auto-detect or drag-and-drop", 18.0f, 108.0f, 0.5f, 0.36f, 0.36f, cream);
+    drawSetupText(font, buf, "   your Steam .pak or game folder).", 18.0f, 122.0f, 0.5f, 0.36f, 0.36f, sub);
+    drawSetupText(font, buf, "4. Copy the generated 'assets' folder to:", 18.0f, 142.0f, 0.5f, 0.36f, 0.36f, cream);
+    drawSetupText(font, buf, "   sdmc:/3ds/Pseudoregalia3DS/assets/", 18.0f, 156.0f, 0.5f, 0.34f, 0.34f, gold);
+
+    // Two large touch-friendly buttons
+    C2D_DrawRectSolid(16, 186, 0.2f, 138, 40, gold);
+    C2D_DrawRectSolid(18, 188, 0.3f, 134, 36, C2D_Color32(0x3B, 0x29, 0x62, 0xFF));
+    drawSetupCentered(font, buf, "[A] Rescan SD", 85.0f, 197.0f, 0.5f, 0.42f, 0.42f, cream);
+
+    C2D_DrawRectSolid(166, 186, 0.2f, 138, 40, C2D_Color32(0x8E, 0x52, 0x5C, 0xFF));
+    C2D_DrawRectSolid(168, 188, 0.3f, 134, 36, C2D_Color32(0x38, 0x1D, 0x2A, 0xFF));
+    drawSetupCentered(font, buf, "[START/B] Exit", 235.0f, 197.0f, 0.5f, 0.40f, 0.40f, cream);
 }
 } // namespace
 
@@ -204,12 +337,123 @@ int main(int argc, char* argv[]) {
     C3D_RenderTarget* targetBottom = C3D_RenderTargetCreate(240, 320, GPU_RB_RGB565, -1);
     C3D_RenderTargetSetOutput(targetBottom, GFX_BOTTOM, GFX_LEFT, kDisplayTransferFlags565);
 
+    AssetPath::init(romfsRc);
+    char appVerStr[48]{};
+    readAppVersion(romfsRc, appVerStr, sizeof(appVerStr));
+
     O3dsLogger& logger = O3dsLogger::instance();
     logger.init(romfsRc);
     O3dsRemote& remote = O3dsRemote::instance();
     remote.init(logger.sessionBase());
     u64 tBoot = svcGetSystemTick();
     logger.logBootStage("RemoteTest", 0, remote.isActive() ? 0 : -1, 0, 0);
+
+    // Clean-room setup screen if external SD assets are missing, outdated, or incomplete
+    if (AssetPath::status() != AssetStatus::Ok) {
+        C2D_Font sysFont = C2D_FontLoadSystem(CFG_REGION_USA);
+        C2D_TextBuf setupTextBuf = C2D_TextBufNew(2048);
+        bool setupExit = false;
+        uint32_t setupFrame = 0;
+        logger.logStateChange(uint8_t(AppState::TitleScreen), uint8_t(AppState::MissingAssets),
+                              uint32_t(AssetPath::status()), AssetPath::hasDspFirm() ? 1u : 0u);
+
+        while (aptMainLoop() && AssetPath::status() != AssetStatus::Ok) {
+            hidScanInput();
+            u32 kHeld = hidKeysHeld();
+            u32 kDown = hidKeysDown();
+            touchPosition touch{};
+            hidTouchRead(&touch);
+            bool touchDown = (kDown & KEY_TOUCH) != 0;
+            bool touchHeld = (kHeld & KEY_TOUCH) != 0;
+            remote.applyInput(kHeld, kDown, touch, touchDown, touchHeld);
+
+            O3dsRemote::PendingCommand rcmd{};
+            while (remote.pollCommand(rcmd)) {
+                if (rcmd.type == O3dsRemote::PendingCommand::Quit) {
+                    setupExit = true;
+                } else if (rcmd.type == O3dsRemote::PendingCommand::Flush) {
+                    logger.requestFlush();
+                }
+            }
+            if (setupExit) break;
+
+            if (((kHeld & KEY_START) && (kHeld & KEY_SELECT)) ||
+                (kDown & (KEY_START | KEY_B)) ||
+                (touchDown && touch.px >= 166 && touch.px <= 304 && touch.py >= 186 && touch.py <= 226)) {
+                setupExit = true;
+                break;
+            }
+            if ((kDown & KEY_A) ||
+                (touchDown && touch.px >= 16 && touch.px <= 154 && touch.py >= 186 && touch.py <= 226)) {
+                AssetPath::init(romfsRc);
+                if (AssetPath::status() == AssetStatus::Ok) {
+                    logger.logStateChange(uint8_t(AppState::MissingAssets), uint8_t(AppState::TitleScreen),
+                                          AssetPath::manifestAssetCount(), AssetPath::hasDspFirm() ? 1u : 0u);
+                    break;
+                }
+            }
+
+            float slider = osGet3DSliderState();
+            if (C3D_FrameBegin(C3D_FRAME_SYNCDRAW)) {
+                C2D_TextBufClear(setupTextBuf);
+                C3D_RenderTargetClear(targetLeft, C3D_CLEAR_COLOR, rgb565Clear(0x14, 0x0E, 0x22), 0);
+                prepareC2D(false);
+                C2D_SceneBegin(targetLeft);
+                drawSetupTop(sysFont, setupTextBuf, appVerStr);
+                C2D_Flush();
+
+                if (slider > 0.0f) {
+                    C3D_FrameSplit(0);
+                    C2D_TextBufClear(setupTextBuf);
+                    C3D_RenderTargetClear(targetRight, C3D_CLEAR_COLOR, rgb565Clear(0x14, 0x0E, 0x22), 0);
+                    prepareC2D(false);
+                    C2D_SceneBegin(targetRight);
+                    drawSetupTop(sysFont, setupTextBuf, appVerStr);
+                    C2D_Flush();
+                }
+
+                C2D_TextBufClear(setupTextBuf);
+                C3D_RenderTargetClear(targetBottom, C3D_CLEAR_COLOR, rgb565Clear(0x14, 0x0E, 0x22), 0);
+                prepareC2D(false);
+                C2D_SceneBegin(targetBottom);
+                drawSetupBottom(sysFont, setupTextBuf);
+                C2D_Flush();
+
+                remote.prepareFrameEndCapture(slider);
+                C3D_FrameEnd(0);
+                remote.onFrameEnd(slider, setupFrame, uint8_t(AppState::MissingAssets), 0, -1, 600);
+            }
+            ++setupFrame;
+            if (remote.isActive()) {
+                O3dsRemote::StatusSnapshot rs{};
+                rs.frameIdx = setupFrame;
+                rs.appState = uint8_t(AppState::MissingAssets);
+                rs.roomId = -1;
+                rs.slider3d = slider;
+                rs.linFreeKB = uint32_t(linearSpaceFree() / 1024);
+                rs.vramFreeKB = uint32_t(vramSpaceFree() / 1024);
+                rs.appFreeKB = O3dsLogger::queryFreeAppHeapKB();
+                remote.updateStatus(rs);
+            }
+        }
+
+        if (setupTextBuf) C2D_TextBufDelete(setupTextBuf);
+        if (sysFont) C2D_FontFree(sysFont);
+
+        if (setupExit || AssetPath::status() != AssetStatus::Ok) {
+            remote.shutdown();
+            logger.shutdown();
+            C3D_RenderTargetDelete(targetBottom);
+            C3D_RenderTargetDelete(targetRight);
+            C3D_RenderTargetDelete(targetLeft);
+            if (R_SUCCEEDED(romfsRc)) romfsExit();
+            C2D_Fini();
+            C3D_Fini();
+            gfxExit();
+            return 0;
+        }
+        tBoot = svcGetSystemTick();
+    }
 
     static ZoneArena arena;
     bool arenaOk = arena.init(22 * 1024 * 1024, 4 * 1024 * 1024);
@@ -243,11 +487,11 @@ int main(int argc, char* argv[]) {
     vfx.init();
 
     static UiAtlas uiAtlas;
-    bool uiOk = uiAtlas.load("romfs:/ui/ui_atlas.t3x", "romfs:/ui/ui_atlas.bin");
+    bool uiOk = uiAtlas.load("ui/ui_atlas.t3x", "ui/ui_atlas.bin");
     static BitmapFont fontDisplay;
-    bool fdOk = fontDisplay.load("romfs:/ui/font_display.t3x", "romfs:/ui/font_display.bin");
+    bool fdOk = fontDisplay.load("ui/font_display.t3x", "ui/font_display.bin");
     static BitmapFont fontBody;
-    bool fbOk = fontBody.load("romfs:/ui/font_body.t3x", "romfs:/ui/font_body.bin");
+    bool fbOk = fontBody.load("ui/font_body.t3x", "ui/font_body.bin");
     tNow = svcGetSystemTick();
     logger.logBootStage("Vfx+UI+Fonts", uint32_t(tNow - tBoot), (uiOk && fdOk && fbOk) ? 0 : -1,
                         (uiOk ? 1u : 0u) | (fdOk ? 2u : 0u) | (fbOk ? 4u : 0u), 0);
@@ -259,13 +503,13 @@ int main(int argc, char* argv[]) {
     bool skelOk = loadSybilOutfit(sybil, texCache, activeOutfit, 0);
 
     static SkelMesh titleSybil;
-    bool titleSkelOk = titleSybil.load("romfs:/skel/sybil_spiritForm.p3sk");
-    if (!titleSkelOk) titleSkelOk = titleSybil.load("romfs:/skel/outfit_0.p3sk");
+    bool titleSkelOk = titleSybil.load("skel/sybil_spiritForm.p3sk");
+    if (!titleSkelOk) titleSkelOk = titleSybil.load("skel/outfit_0.p3sk");
     if (titleSkelOk) titleSybil.preloadTextures(texCache);
 
     static AnimClip titleFloatAnim;
-    if (!titleFloatAnim.load("romfs:/anim/sybil_titlefloat.p3an")) {
-        titleFloatAnim.load("romfs:/anim/sybil_idle.p3an");
+    if (!titleFloatAnim.load("anim/sybil_titlefloat.p3an")) {
+        titleFloatAnim.load("anim/sybil_idle.p3an");
     }
 
     static AnimClip anims[(int)PlayerAnimState::Count];
@@ -291,14 +535,14 @@ int main(int argc, char* argv[]) {
     tBoot = tNow;
 
     static NotesDB notes;
-    notes.load("romfs:/data/notes.bin");
+    notes.load("data/notes.bin");
 
     static Renderer renderer;
     bool renOk = renderer.init();
 
     static WorldActors actors;
     actors.initGraphics();
-    actors.loadDialogues("romfs:/data/dialogues.bin");
+    actors.loadDialogues("data/dialogues.bin");
 
     static EnemySystem enemies;
     enemies.initGraphics();
@@ -371,7 +615,7 @@ int main(int argc, char* argv[]) {
     };
 
     // Authentic 3.0s delayed Title Screen music autoplay
-    audio.startBGMDelayed("romfs:/audio/bgm_title.p3adpcm", 3.0f);
+    audio.startBGMDelayed("audio/bgm_title.p3adpcm", 3.0f);
     float zoneFadeInTimer = 0.0f;
     int activeLightTransIdx = -1;
     bool settingsDirty = false;
@@ -466,11 +710,21 @@ int main(int argc, char* argv[]) {
         hidTouchRead(&touch);
         bool touchDown = (kDown & KEY_TOUCH) != 0;
         bool touchHeld = (kHeld & KEY_TOUCH) != 0;
-        remote.applyInput(kHeld, kDown, touch, touchDown, touchHeld);
+
+        bool recStepping = false;
+        if (remote.isRecActive()) {
+            if (!remote.recBeginFrame(kHeld, kDown, touch, touchDown, touchHeld, recStepping)) {
+                resetFrameTimers();
+            }
+        } else {
+            remote.applyInput(kHeld, kDown, touch, touchDown, touchHeld);
+        }
 
         O3dsRemote::PendingCommand rcmd{};
         bool quitByRemote = false;
+        bool hadInlineCmd = false;
         while (remote.pollCommand(rcmd)) {
+            hadInlineCmd = true;
             switch (rcmd.type) {
                 case O3dsRemote::PendingCommand::Quit:
                     quitByRemote = true;
@@ -486,6 +740,24 @@ int main(int argc, char* argv[]) {
                     if (rcmd.maxHp > 0) prog.maxHealth = rcmd.maxHp;
                     if (rcmd.hp >= 0) prog.health = rcmd.hp;
                     if (rcmd.outfitsMask >= 0) prog.unlockedOutfitsMask = uint16_t(rcmd.outfitsMask);
+                    break;
+                case O3dsRemote::PendingCommand::ReturnTitle:
+                    appState = AppState::TitleScreen;
+                    inGameActive = false;
+                    loadedPreviewOutfit = -1;
+                    titleYaw = 0.0f;
+                    audio.loadBossBank(0);
+                    audio.startBGMDelayed("audio/bgm_title.p3adpcm", 3.0f);
+                    memRefreshNeeded = true;
+                    resetFrameTimers();
+                    break;
+                case O3dsRemote::PendingCommand::SetOutfit:
+                    activeOutfit = std::clamp(int(rcmd.outfitIdx), 0, 11);
+                    prog.pantsToggle = rcmd.pantsToggle ? 1 : 0;
+                    skelOk = loadSybilOutfit(sybil, texCache, activeOutfit, prog.pantsToggle);
+                    loadedPreviewOutfit = activeOutfit;
+                    reevalFrozenSybilPose();
+                    resetFrameTimers();
                     break;
                 case O3dsRemote::PendingCommand::Teleport:
                     if (inGameActive) {
@@ -535,14 +807,18 @@ int main(int argc, char* argv[]) {
             }
             break;
         }
+        if (remote.isRecActive() && !recStepping && hadInlineCmd) {
+            resetFrameTimers();
+            continue;
+        }
 
         u64 nowMs = osGetTime();
-        float dt = std::clamp((nowMs - prevMs) * 0.001f, 0.0f, 0.1f);
+        float dt = recStepping ? remote.recStepDt() : std::clamp((nowMs - prevMs) * 0.001f, 0.0f, 0.1f);
         prevMs = nowMs;
         worldTimeSec += dt;
 
         ++fcount;
-        if (nowMs - fpsMs >= 500) {
+        if (!remote.isRecActive() && nowMs - fpsMs >= 500) {
             fps = fcount * 1000.0f / float(nowMs - fpsMs);
             fcount = 0;
             fpsMs = nowMs;
@@ -624,7 +900,7 @@ int main(int argc, char* argv[]) {
                 inGameActive = false;
                 loadedPreviewOutfit = -1;
                 audio.loadBossBank(0);
-                audio.startBGMDelayed("romfs:/audio/bgm_title.p3adpcm", 3.0f);
+                audio.startBGMDelayed("audio/bgm_title.p3adpcm", 3.0f);
             }
             if (mact.resumeGame) {
                 if (loadedPreviewOutfit != -1 && loadedPreviewOutfit != activeOutfit) {
@@ -943,7 +1219,15 @@ int main(int argc, char* argv[]) {
         playTimeSec += dt;
         if (kDown & KEY_START) {
             audio.playSFX(SfxId::UiSelect, 0.55f);
+            remote.recordSfxEvent(1u << 15);
             appState = AppState::PauseMenu;
+            if (recStepping) {
+                remote.recOnFrameSkipped(osGet3DSliderState(), frameIdx, uint8_t(appState),
+                                         uint8_t(zoneMgr.currentZoneIndex()),
+                                         int16_t(player.currentRoomId()),
+                                         uint16_t(std::clamp(int(fps * 10.0f), 0, 9999)));
+                resetFrameTimers();
+            }
             continue;
         }
 
@@ -1029,12 +1313,18 @@ int main(int argc, char* argv[]) {
             prevLockOn = lockOn;
         }
 
-        accum += dt;
         constexpr float kFixedDt = 1.0f / 60.0f;
+        int maxTicks = 4;
+        if (recStepping) {
+            accum = kFixedDt * float(remote.recFixedTicks()) + 0.0001f;
+            maxTicks = remote.recFixedTicks();
+        } else {
+            accum += dt;
+        }
         int ticks = 0;
         PendingTransition pendingTrans{};
         bool anyHurtThisFrame = false;
-        while (accum >= kFixedDt && ticks < 4) {
+        while (accum >= kFixedDt && ticks < maxTicks) {
             PlayerEvents ev{};
             player.update(zoneMgr.zone(), prog, pin, cam.yaw(), kFixedDt, ev,
                           zoneMgr.currentZoneIndex(), actors.dynamicColliders(), actors.dynamicColliderCount());
@@ -1049,7 +1339,8 @@ int main(int argc, char* argv[]) {
 
             if (startKeeper && !bossKeeperDefeated) {
                 bool didLazyIo = keeper.activate(texCache, audio);
-                audio.fadeOutTo("romfs:/audio/bgm_boss_keeper.p3adpcm", 0.25f);
+                audio.fadeOutTo("audio/bgm_boss_keeper.p3adpcm", 0.25f);
+                remote.recordSfxEvent(1u << 17);
                 logger.logGameplay(LogGameplayKind::BossStart, 1, int32_t(keeper.hp()), 0, "StrongEyes");
                 if (didLazyIo) {
                     resetFrameTimers();
@@ -1077,26 +1368,28 @@ int main(int argc, char* argv[]) {
                 stepVariant = (stepVariant + 1) % 3;
                 audio.playSFX(stepId, 0.36f, 0.05f);
             }
-            if (ev.jumped)      { audio.playSFX(SfxId::Jump, 0.65f, 0.04f); vfx.spawnDust(player.feetPos(), 4); }
-            if (ev.landed)      { audio.playSFX(SfxId::Land, 0.50f, 0.05f); vfx.spawnDust(player.feetPos(), 5); }
-            if (ev.hardLanded)  { audio.playSFX(SfxId::PlungeLand, 0.72f, 0.04f); vfx.spawnDust(player.feetPos(), 10); }
-            if (ev.slid)        { audio.playSFX(SfxId::Slide, 0.62f, 0.04f); vfx.spawnDust(player.feetPos(), 6); }
-            if (ev.longJumped)  { audio.playSFX(SfxId::LongJump, 0.72f); vfx.spawnKickRing(player.feetPos()); }
-            if (ev.highJumped)  { audio.playSFX(SfxId::HighJump, 0.72f); vfx.spawnKickRing(player.feetPos()); }
-            if (ev.backFlipped) { audio.playSFX(SfxId::BackFlip, 0.70f); }
+            if (ev.jumped)      { audio.playSFX(SfxId::Jump, 0.65f, 0.04f); remote.recordSfxEvent(1u << 0); vfx.spawnDust(player.feetPos(), 4); }
+            if (ev.landed)      { audio.playSFX(SfxId::Land, 0.50f, 0.05f); remote.recordSfxEvent(1u << 1); vfx.spawnDust(player.feetPos(), 5); }
+            if (ev.hardLanded)  { audio.playSFX(SfxId::PlungeLand, 0.72f, 0.04f); remote.recordSfxEvent(1u << 10); vfx.spawnDust(player.feetPos(), 10); }
+            if (ev.slid)        { audio.playSFX(SfxId::Slide, 0.62f, 0.04f); remote.recordSfxEvent(1u << 2); vfx.spawnDust(player.feetPos(), 6); }
+            if (ev.longJumped)  { audio.playSFX(SfxId::LongJump, 0.72f); remote.recordSfxEvent(1u << 3); vfx.spawnKickRing(player.feetPos()); }
+            if (ev.highJumped)  { audio.playSFX(SfxId::HighJump, 0.72f); remote.recordSfxEvent(1u << 11); vfx.spawnKickRing(player.feetPos()); }
+            if (ev.backFlipped) { audio.playSFX(SfxId::BackFlip, 0.70f); remote.recordSfxEvent(1u << 12); }
             if (ev.sideFlipped) { audio.playSFX(SfxId::Bunnyhop, 0.72f); }
             if (ev.bunnyhopped) { audio.playSFX(SfxId::Bunnyhop, 0.68f); }
             if (ev.skidded)     { audio.playSFX(SfxId::Skid, 0.52f); vfx.spawnDust(player.feetPos(), 4); }
             if (ev.plunged)     { audio.playSFX(SfxId::PlungeWhoosh, 0.70f); }
-            if (ev.plungeLanded){ audio.playSFX(SfxId::PlungeLand, 0.85f); vfx.spawnShards(player.feetPos(), 8, 220, 200, 175); }
+            if (ev.plungeLanded){ audio.playSFX(SfxId::PlungeLand, 0.85f); remote.recordSfxEvent(1u << 10); vfx.spawnShards(player.feetPos(), 8, 220, 200, 175); }
             if (ev.ledgeGrabbed){ audio.playSFX(SfxId::LedgeGrab, 0.65f); }
             if (ev.climbed) {
                 audio.playSFX((climbVariant & 1) ? SfxId::Climb2 : SfxId::Climb1, 0.48f, 0.05f);
+                remote.recordSfxEvent(1u << 13);
                 climbVariant ^= 1;
             }
             if (ev.wallKicked) {
                 audio.playSFX(SfxId::WallKick, 0.70f, 0.04f);
                 audio.playSFX(SfxId::WallJump, 0.65f, 0.04f);
+                remote.recordSfxEvent(1u << 4);
                 vfx.spawnKickRing(ev.effectPos);
             }
             if (ev.wallRideStarted) { audio.playSFX(SfxId::WallRide, 0.55f); }
@@ -1104,13 +1397,15 @@ int main(int argc, char* argv[]) {
                 SfxId sw = (ev.atkCombo == 2) ? SfxId::AtkSwish2
                          : (ev.atkCombo == 3 ? SfxId::AtkSwish3 : SfxId::AtkSwish1);
                 audio.playSFX(sw, 0.68f, 0.05f);
+                uint32_t atkBit = (ev.atkCombo == 2) ? (1u << 6) : (ev.atkCombo == 3 ? (1u << 7) : (1u << 5));
+                remote.recordSfxEvent(atkBit);
                 bool tier2 = prog.has(Ability::Indignation) && prog.power >= prog.maxPower * 0.5f;
                 bool tier3 = prog.has(Ability::Indignation) && prog.power >= prog.maxPower * 0.99f;
                 vfx.spawnSlashArc(player.feetPos() + Vec3{0, 0.95f, 0}, player.yaw(), ev.atkCombo, tier2, tier3);
             }
             if (ev.noWeapon)    { audio.playSFX(SfxId::NoWeapon, 0.60f); }
             if (ev.chargeReady) { audio.playSFX(SfxId::ChargeReady, 0.75f); vfx.spawnSparkle(player.feetPos() + Vec3{0, 1.0f, 0}, 6, 255, 225, 110); }
-            if (ev.threwWeapon) { audio.playSFX(SfxId::ProjFire, 0.72f); }
+            if (ev.threwWeapon) { audio.playSFX(SfxId::ProjFire, 0.72f); remote.recordSfxEvent(1u << 9); }
             if (ev.healTick)    { audio.playSFX(SfxId::HealStep, 0.55f); }
             if (ev.healed)      { audio.playSFX(SfxId::HealDone, 0.80f); vfx.spawnHealRing(player.feetPos()); }
             if (ev.hurt || enemyHurtP || keeperHurtP || bossHurtP) {
@@ -1119,6 +1414,13 @@ int main(int argc, char* argv[]) {
             }
             if (hitEnemy || hitKeeper || hitBoss) {
                 player.addHitstop(0.065f);
+                remote.recordSfxEvent(1u << 8);
+            }
+            if (bossHurtP) {
+                remote.recordSfxEvent(1u << 18);
+            }
+            if (keeperHurtP) {
+                remote.recordSfxEvent(1u << 17);
             }
             if (ev.spawnAfterimage && skelOk) {
                 C3D_Mtx am;
@@ -1148,7 +1450,7 @@ int main(int argc, char* argv[]) {
                 menus.setEndingStats(playTimeSec, countBits(prog.abilities),
                                      prog.majorKeyCount(),
                                      countFoundNotes(prog, notes.count()), notes.count());
-                audio.fadeOutTo("romfs:/audio/bgm_title.p3adpcm", 0.6f);
+                audio.fadeOutTo("audio/bgm_title.p3adpcm", 0.6f);
                 appState = AppState::Ending;
                 break;
             }

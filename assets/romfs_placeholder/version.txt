@@ -1,2 +1,2 @@
-Pseudoregalia3DS (WIP Pre-Release)
+0.1.0-alpha.1
 Target: Old Nintendo 3DS (o3DS, 64MB)

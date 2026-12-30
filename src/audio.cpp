@@ -1,96 +1,99 @@
 #include "audio.h"
+#include "asset_path.h"
 #include "o3ds_logger.h"
 #include <cstring>
 #include <cmath>
 #include <algorithm>
 
 namespace {
+char sSfxIoBuf[32768];
+
 constexpr const char* kSfxPaths[AudioSystem::kNumSfx] = {
     // Movement (0..14)
-    "romfs:/audio/sfx_jump.p3adpcm",
-    "romfs:/audio/sfx_land.p3adpcm",
-    "romfs:/audio/sfx_slide.p3adpcm",
-    "romfs:/audio/sfx_longjump.p3adpcm",
-    "romfs:/audio/sfx_highjump.p3adpcm",
-    "romfs:/audio/sfx_backflip.p3adpcm",
-    "romfs:/audio/sfx_plunge_whoosh.p3adpcm",
-    "romfs:/audio/sfx_plunge_land.p3adpcm",
-    "romfs:/audio/sfx_wallkick.p3adpcm",
-    "romfs:/audio/sfx_walljump.p3adpcm",
-    "romfs:/audio/sfx_wallride.p3adpcm",
-    "romfs:/audio/sfx_wall_bad.p3adpcm",
-    "romfs:/audio/sfx_ledgegrab.p3adpcm",
-    "romfs:/audio/sfx_bunnyhop.p3adpcm",
-    "romfs:/audio/sfx_skid.p3adpcm",
+    "audio/sfx_jump.p3adpcm",
+    "audio/sfx_land.p3adpcm",
+    "audio/sfx_slide.p3adpcm",
+    "audio/sfx_longjump.p3adpcm",
+    "audio/sfx_highjump.p3adpcm",
+    "audio/sfx_backflip.p3adpcm",
+    "audio/sfx_plunge_whoosh.p3adpcm",
+    "audio/sfx_plunge_land.p3adpcm",
+    "audio/sfx_wallkick.p3adpcm",
+    "audio/sfx_walljump.p3adpcm",
+    "audio/sfx_wallride.p3adpcm",
+    "audio/sfx_wall_bad.p3adpcm",
+    "audio/sfx_ledgegrab.p3adpcm",
+    "audio/sfx_bunnyhop.p3adpcm",
+    "audio/sfx_skid.p3adpcm",
     // Footsteps (15..20)
-    "romfs:/audio/sfx_step_stone1.p3adpcm",
-    "romfs:/audio/sfx_step_stone2.p3adpcm",
-    "romfs:/audio/sfx_step_stone3.p3adpcm",
-    "romfs:/audio/sfx_step_water.p3adpcm",
-    "romfs:/audio/sfx_climb1.p3adpcm",
-    "romfs:/audio/sfx_climb2.p3adpcm",
+    "audio/sfx_step_stone1.p3adpcm",
+    "audio/sfx_step_stone2.p3adpcm",
+    "audio/sfx_step_stone3.p3adpcm",
+    "audio/sfx_step_water.p3adpcm",
+    "audio/sfx_climb1.p3adpcm",
+    "audio/sfx_climb2.p3adpcm",
     // Combat (21..29)
-    "romfs:/audio/sfx_atk_swish1.p3adpcm",
-    "romfs:/audio/sfx_atk_swish2.p3adpcm",
-    "romfs:/audio/sfx_atk_swish3.p3adpcm",
-    "romfs:/audio/sfx_hit_enemy.p3adpcm",
-    "romfs:/audio/sfx_charge_ready.p3adpcm",
-    "romfs:/audio/sfx_proj_fire.p3adpcm",
-    "romfs:/audio/sfx_reflect.p3adpcm",
-    "romfs:/audio/sfx_guard.p3adpcm",
-    "romfs:/audio/sfx_no_weapon.p3adpcm",
+    "audio/sfx_atk_swish1.p3adpcm",
+    "audio/sfx_atk_swish2.p3adpcm",
+    "audio/sfx_atk_swish3.p3adpcm",
+    "audio/sfx_hit_enemy.p3adpcm",
+    "audio/sfx_charge_ready.p3adpcm",
+    "audio/sfx_proj_fire.p3adpcm",
+    "audio/sfx_reflect.p3adpcm",
+    "audio/sfx_guard.p3adpcm",
+    "audio/sfx_no_weapon.p3adpcm",
     // Player status (30..34)
-    "romfs:/audio/sfx_heal_step.p3adpcm",
-    "romfs:/audio/sfx_heal_done.p3adpcm",
-    "romfs:/audio/sfx_hit_player.p3adpcm",
-    "romfs:/audio/sfx_player_die.p3adpcm",
-    "romfs:/audio/sfx_player_rez.p3adpcm",
+    "audio/sfx_heal_step.p3adpcm",
+    "audio/sfx_heal_done.p3adpcm",
+    "audio/sfx_hit_player.p3adpcm",
+    "audio/sfx_player_die.p3adpcm",
+    "audio/sfx_player_rez.p3adpcm",
     // Regular enemies (35..41)
-    "romfs:/audio/sfx_enemy_die.p3adpcm",
-    "romfs:/audio/sfx_horn_blow.p3adpcm",
-    "romfs:/audio/sfx_maid_cast.p3adpcm",
-    "romfs:/audio/sfx_statue_step.p3adpcm",
-    "romfs:/audio/sfx_statue_swing.p3adpcm",
-    "romfs:/audio/sfx_ward_charge.p3adpcm",
-    "romfs:/audio/sfx_ward_fire.p3adpcm",
+    "audio/sfx_enemy_die.p3adpcm",
+    "audio/sfx_horn_blow.p3adpcm",
+    "audio/sfx_maid_cast.p3adpcm",
+    "audio/sfx_statue_step.p3adpcm",
+    "audio/sfx_statue_swing.p3adpcm",
+    "audio/sfx_ward_charge.p3adpcm",
+    "audio/sfx_ward_fire.p3adpcm",
     // Boss 1: Keeper (42..45)
-    "romfs:/audio/sfx_keeper_howl.p3adpcm",
-    "romfs:/audio/sfx_keeper_slam.p3adpcm",
-    "romfs:/audio/sfx_keeper_embed.p3adpcm",
-    "romfs:/audio/sfx_keeper_fall.p3adpcm",
+    "audio/sfx_keeper_howl.p3adpcm",
+    "audio/sfx_keeper_slam.p3adpcm",
+    "audio/sfx_keeper_embed.p3adpcm",
+    "audio/sfx_keeper_fall.p3adpcm",
     // Boss 2: Princess (46..52)
-    "romfs:/audio/sfx_princess_shot.p3adpcm",
-    "romfs:/audio/sfx_princess_rapid.p3adpcm",
-    "romfs:/audio/sfx_princess_hurt.p3adpcm",
-    "romfs:/audio/sfx_princess_charge.p3adpcm",
-    "romfs:/audio/sfx_princess_spin.p3adpcm",
-    "romfs:/audio/sfx_princess_clap.p3adpcm",
-    "romfs:/audio/sfx_vortex_open.p3adpcm",
+    "audio/sfx_princess_shot.p3adpcm",
+    "audio/sfx_princess_rapid.p3adpcm",
+    "audio/sfx_princess_hurt.p3adpcm",
+    "audio/sfx_princess_charge.p3adpcm",
+    "audio/sfx_princess_spin.p3adpcm",
+    "audio/sfx_princess_clap.p3adpcm",
+    "audio/sfx_vortex_open.p3adpcm",
     // World actors (53..65)
-    "romfs:/audio/sfx_save.p3adpcm",
-    "romfs:/audio/sfx_upgrade_get.p3adpcm",
-    "romfs:/audio/sfx_key_get.p3adpcm",
-    "romfs:/audio/sfx_switch_hit.p3adpcm",
-    "romfs:/audio/sfx_door_slide.p3adpcm",
-    "romfs:/audio/sfx_door_stop.p3adpcm",
-    "romfs:/audio/sfx_bubble_pop.p3adpcm",
-    "romfs:/audio/sfx_bubble_break.p3adpcm",
-    "romfs:/audio/sfx_rock_break.p3adpcm",
-    "romfs:/audio/sfx_glass_break.p3adpcm",
-    "romfs:/audio/sfx_axe_whoosh.p3adpcm",
-    "romfs:/audio/sfx_stalactite.p3adpcm",
-    "romfs:/audio/sfx_trial_gate.p3adpcm",
+    "audio/sfx_save.p3adpcm",
+    "audio/sfx_upgrade_get.p3adpcm",
+    "audio/sfx_key_get.p3adpcm",
+    "audio/sfx_switch_hit.p3adpcm",
+    "audio/sfx_door_slide.p3adpcm",
+    "audio/sfx_door_stop.p3adpcm",
+    "audio/sfx_bubble_pop.p3adpcm",
+    "audio/sfx_bubble_break.p3adpcm",
+    "audio/sfx_rock_break.p3adpcm",
+    "audio/sfx_glass_break.p3adpcm",
+    "audio/sfx_axe_whoosh.p3adpcm",
+    "audio/sfx_stalactite.p3adpcm",
+    "audio/sfx_trial_gate.p3adpcm",
     // Environment (66)
-    "romfs:/audio/sfx_mirror_first.p3adpcm",
+    "audio/sfx_mirror_first.p3adpcm",
     // UI / System (67..74)
-    "romfs:/audio/sfx_ui_nav.p3adpcm",
-    "romfs:/audio/sfx_ui_select.p3adpcm",
-    "romfs:/audio/sfx_ui_cancel.p3adpcm",
-    "romfs:/audio/sfx_lock_on.p3adpcm",
-    "romfs:/audio/sfx_lock_off.p3adpcm",
-    "romfs:/audio/sfx_delete_save.p3adpcm",
-    "romfs:/audio/sfx_dialogue_end.p3adpcm",
-    "romfs:/audio/sfx_start_game.p3adpcm",
+    "audio/sfx_ui_nav.p3adpcm",
+    "audio/sfx_ui_select.p3adpcm",
+    "audio/sfx_ui_cancel.p3adpcm",
+    "audio/sfx_lock_on.p3adpcm",
+    "audio/sfx_lock_off.p3adpcm",
+    "audio/sfx_delete_save.p3adpcm",
+    "audio/sfx_dialogue_end.p3adpcm",
+    "audio/sfx_start_game.p3adpcm",
 };
 
 bool isKeeperBank(int idx) { return idx >= (int)SfxId::KeeperHowl && idx <= (int)SfxId::KeeperFall; }
@@ -165,33 +168,36 @@ void AudioSystem::shutdown() {
     }
 }
 
-bool AudioSystem::loadSfxFile(int idx, const char* romfsPath) {
+bool AudioSystem::loadSfxFile(int idx, const char* assetPath) {
     if (idx < 0 || idx >= kNumSfx) return false;
     if (sfx_[idx].loaded) return true;
-    FILE* f = std::fopen(romfsPath, "rb");
+    char fullPath[128];
+    AssetPath::resolve(assetPath, fullPath, sizeof(fullPath));
+    FILE* f = std::fopen(fullPath, "rb");
     if (!f) {
-        O3dsLogger::instance().logAssetError("Audio::sfx_open", idx, romfsPath);
+        O3dsLogger::instance().logAssetError("Audio::sfx_open", idx, fullPath);
         return false;
     }
+    std::setvbuf(f, sSfxIoBuf, _IOFBF, sizeof(sSfxIoBuf));
 
     SfxSample& s = sfx_[idx];
     if (std::fread(&s.hdr, sizeof(s.hdr), 1, f) != 1 || std::memcmp(s.hdr.magic, "P3AD", 4) != 0) {
         std::fclose(f);
-        O3dsLogger::instance().logAssetError("Audio::sfx_hdr", idx, romfsPath);
+        O3dsLogger::instance().logAssetError("Audio::sfx_hdr", idx, fullPath);
         return false;
     }
     std::fseek(f, 0, SEEK_END);
     long total = std::ftell(f);
     if (total <= (long)sizeof(P3ADHeader)) {
         std::fclose(f);
-        O3dsLogger::instance().logAssetError("Audio::sfx_size", idx, romfsPath);
+        O3dsLogger::instance().logAssetError("Audio::sfx_size", idx, fullPath);
         return false;
     }
     s.dataBytes = (uint32_t)(total - sizeof(P3ADHeader));
     s.buf = (uint8_t*)linearAlloc(s.dataBytes);
     if (!s.buf) {
         std::fclose(f);
-        O3dsLogger::instance().logAssetError("Audio::sfx_oom", int32_t(s.dataBytes), romfsPath);
+        O3dsLogger::instance().logAssetError("Audio::sfx_oom", int32_t(s.dataBytes), fullPath);
         return false;
     }
 
@@ -201,7 +207,7 @@ bool AudioSystem::loadSfxFile(int idx, const char* romfsPath) {
         s.buf = nullptr;
         s.dataBytes = 0;
         std::fclose(f);
-        O3dsLogger::instance().logAssetError("Audio::sfx_read", idx, romfsPath);
+        O3dsLogger::instance().logAssetError("Audio::sfx_read", idx, fullPath);
         return false;
     }
     std::fclose(f);
@@ -268,23 +274,25 @@ void AudioSystem::applyBgmMix() {
     ndspChnSetMix(kBgmChn, mix);
 }
 
-bool AudioSystem::startBGM(const char* romfsPath) {
-    if (!dspOk_ || !romfsPath) return false;
+bool AudioSystem::startBGM(const char* assetPath) {
+    if (!dspOk_ || !assetPath) return false;
     startDelayTimer_ = 0.0f;
     fadeState_ = BgmFade::None;
     bgmGain_ = 1.0f;
     pendingBgmPath_[0] = '\0';
 
-    if (bgmActive_ && std::strcmp(curBgmPath_, romfsPath) == 0) {
+    if (bgmActive_ && std::strcmp(curBgmPath_, assetPath) == 0) {
         applyBgmMix();
         return true;
     }
 
     stopBGM();
 
-    bgmFile_ = std::fopen(romfsPath, "rb");
+    char fullPath[128];
+    AssetPath::resolve(assetPath, fullPath, sizeof(fullPath));
+    bgmFile_ = std::fopen(fullPath, "rb");
     if (!bgmFile_) {
-        O3dsLogger::instance().logAssetError("Audio::bgm_open", 1, romfsPath);
+        O3dsLogger::instance().logAssetError("Audio::bgm_open", 1, fullPath);
         return false;
     }
     static char sBgmIoBuf[65536];
@@ -293,7 +301,7 @@ bool AudioSystem::startBGM(const char* romfsPath) {
     if (std::fread(&bgmHdr_, sizeof(bgmHdr_), 1, bgmFile_) != 1 || std::memcmp(bgmHdr_.magic, "P3AD", 4) != 0) {
         std::fclose(bgmFile_);
         bgmFile_ = nullptr;
-        O3dsLogger::instance().logAssetError("Audio::bgm_hdr", 2, romfsPath);
+        O3dsLogger::instance().logAssetError("Audio::bgm_hdr", 2, fullPath);
         return false;
     }
 
@@ -312,7 +320,7 @@ bool AudioSystem::startBGM(const char* romfsPath) {
     nextChunkIsLoopStart_ = true;
     bgmInRam_ = false;
     std::fseek(bgmFile_, bgmDataStart_, SEEK_SET);
-    std::snprintf(curBgmPath_, sizeof(curBgmPath_), "%s", romfsPath);
+    std::snprintf(curBgmPath_, sizeof(curBgmPath_), "%s", assetPath);
 
     if (bgmRamBuf_ && bgmDataBytes_ <= kBgmRamCapBytes) {
         size_t got = std::fread(bgmRamBuf_, 1, bgmDataBytes_, bgmFile_);
@@ -321,7 +329,7 @@ bool AudioSystem::startBGM(const char* romfsPath) {
         got &= ~size_t(7);
         if (got == 0) {
             curBgmPath_[0] = '\0';
-            O3dsLogger::instance().logAssetError("Audio::bgm_read", 3, romfsPath);
+            O3dsLogger::instance().logAssetError("Audio::bgm_read", 3, fullPath);
             return false;
         }
         bgmDataBytes_ = (uint32_t)got;
@@ -337,7 +345,7 @@ bool AudioSystem::startBGM(const char* romfsPath) {
                 std::fclose(bgmFile_);
                 bgmFile_ = nullptr;
                 curBgmPath_[0] = '\0';
-                O3dsLogger::instance().logAssetError("Audio::bgm_stream_oom", int32_t(kBgmChunkBytes), romfsPath);
+                O3dsLogger::instance().logAssetError("Audio::bgm_stream_oom", int32_t(kBgmChunkBytes), fullPath);
                 return false;
             }
         }
@@ -352,7 +360,7 @@ bool AudioSystem::startBGM(const char* romfsPath) {
             std::fclose(bgmFile_);
             bgmFile_ = nullptr;
             curBgmPath_[0] = '\0';
-            O3dsLogger::instance().logAssetError("Audio::bgm_thr", -1, romfsPath);
+            O3dsLogger::instance().logAssetError("Audio::bgm_thr", -1, fullPath);
             return false;
         }
         LightEvent_Signal(&bgmWake_);
@@ -374,7 +382,7 @@ bool AudioSystem::startBGM(const char* romfsPath) {
         fillBgmBuffer(1);
     }
     O3dsLogger::instance().logAudio(LogAudioKind::BgmStart, 0, uint32_t(bgmHdr_.sampleRate),
-                                    uint32_t(bgmDataBytes_ / 1024), romfsPath);
+                                    uint32_t(bgmDataBytes_ / 1024), fullPath);
     return true;
 }
 

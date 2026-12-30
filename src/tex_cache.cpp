@@ -1,9 +1,14 @@
 #include "tex_cache.h"
+#include "asset_path.h"
 #include "o3ds_logger.h"
 #include <3ds.h>
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
+
+namespace {
+char sTexIoBuf[32768];
+} // namespace
 
 bool TexCache::init(size_t vramCapBytes) {
     vramCap_ = vramCapBytes;
@@ -88,14 +93,17 @@ void TexCache::evictLRU() {
 }
 
 bool TexCache::loadFromRomfs(int16_t texId, Entry& out) {
-    char path[64];
-    std::snprintf(path, sizeof(path), "romfs:/tex/%d.t3x", (int)texId);
+    char relPath[48];
+    char path[128];
+    std::snprintf(relPath, sizeof(relPath), "tex/%d.t3x", (int)texId);
+    AssetPath::resolve(relPath, path, sizeof(path));
     FILE* f = std::fopen(path, "rb");
     if (!f) {
         ++loadFailCount_;
         O3dsLogger::instance().logAssetError("TexCache::fopen", texId, path);
         return false;
     }
+    std::setvbuf(f, sTexIoBuf, _IOFBF, sizeof(sTexIoBuf));
 
     Tex3DS_Texture t3x = Tex3DS_TextureImportStdio(f, &out.tex, nullptr, true);
     std::fclose(f);
@@ -107,6 +115,7 @@ bool TexCache::loadFromRomfs(int16_t texId, Entry& out) {
             O3dsLogger::instance().logAssetError("TexCache::fopen_fb", texId, path);
             return false;
         }
+        std::setvbuf(f, sTexIoBuf, _IOFBF, sizeof(sTexIoBuf));
         t3x = Tex3DS_TextureImportStdio(f, &out.tex, nullptr, false);
         std::fclose(f);
         if (!t3x) {

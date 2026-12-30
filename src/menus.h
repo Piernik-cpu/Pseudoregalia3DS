@@ -15,6 +15,7 @@ enum class AppState {
     Ending,
     Credits,
     ThankYou,
+    MissingAssets,
 };
 
 struct MenuAction {

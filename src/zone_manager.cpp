@@ -12,15 +12,15 @@ struct ZoneMeta {
 };
 
 constexpr ZoneMeta kZones[ZoneManager::kNumZones] = {
-    {"ZONE_Dungeon",          "Dilapidated Dungeon", "romfs:/audio/bgm_dungeon.p3adpcm"},
-    {"ZONE_LowerCastle",      "Castle Sansa",        "romfs:/audio/bgm_lowercastle.p3adpcm"},
-    {"ZONE_Exterior",         "Empty Bailey",        "romfs:/audio/bgm_exterior.p3adpcm"},
-    {"Zone_Library",          "Listless Library",    "romfs:/audio/bgm_library.p3adpcm"},
-    {"Zone_Caves",            "The Underbelly",      "romfs:/audio/bgm_caves.p3adpcm"},
-    {"Zone_Theatre",          "Twilight Theatre",    "romfs:/audio/bgm_theatre.p3adpcm"},
-    {"Zone_Tower",            "Tower Remains",       "romfs:/audio/bgm_tower.p3adpcm"},
-    {"Zone_Upper",            "Sansa Keep",          "romfs:/audio/bgm_upper.p3adpcm"},
-    {"Zone_PrincessChambers", "The Great Door",      "romfs:/audio/bgm_boss_princess.p3adpcm"},
+    {"ZONE_Dungeon",          "Dilapidated Dungeon", "audio/bgm_dungeon.p3adpcm"},
+    {"ZONE_LowerCastle",      "Castle Sansa",        "audio/bgm_lowercastle.p3adpcm"},
+    {"ZONE_Exterior",         "Empty Bailey",        "audio/bgm_exterior.p3adpcm"},
+    {"Zone_Library",          "Listless Library",    "audio/bgm_library.p3adpcm"},
+    {"Zone_Caves",            "The Underbelly",      "audio/bgm_caves.p3adpcm"},
+    {"Zone_Theatre",          "Twilight Theatre",    "audio/bgm_theatre.p3adpcm"},
+    {"Zone_Tower",            "Tower Remains",       "audio/bgm_tower.p3adpcm"},
+    {"Zone_Upper",            "Sansa Keep",          "audio/bgm_upper.p3adpcm"},
+    {"Zone_PrincessChambers", "The Great Door",      "audio/bgm_boss_princess.p3adpcm"},
 };
 } // namespace
 
@@ -69,7 +69,7 @@ bool ZoneManager::transitionTo(const char* name, const char* startTag,
 
     arena.reset();
     char path[96];
-    std::snprintf(path, sizeof(path), "romfs:/zones/%s.p3z", kZones[idx].name);
+    std::snprintf(path, sizeof(path), "zones/%s.p3z", kZones[idx].name);
     if (!zone_.load(path, arena)) {
         uint32_t tFail = (uint32_t)svcGetSystemTick();
         O3dsLogger::instance().setIoBusy(false);

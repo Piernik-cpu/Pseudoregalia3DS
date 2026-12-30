@@ -1,11 +1,20 @@
 #include "ui_atlas.h"
+#include "asset_path.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
 
+namespace {
+char sUiIoBuf[32768];
+} // namespace
+
 bool UiAtlas::load(const char* t3xPath, const char* binPath) {
     shutdown();
-    FILE* fb = std::fopen(binPath, "rb");
+    char fullBin[128];
+    char fullT3x[128];
+    AssetPath::resolve(binPath, fullBin, sizeof(fullBin));
+    AssetPath::resolve(t3xPath, fullT3x, sizeof(fullT3x));
+    FILE* fb = std::fopen(fullBin, "rb");
     if (!fb) return false;
     char magic[4]{};
     uint32_t cnt = 0;
@@ -21,8 +30,9 @@ bool UiAtlas::load(const char* t3xPath, const char* binPath) {
     }
     std::fclose(fb);
 
-    FILE* ft = std::fopen(t3xPath, "rb");
+    FILE* ft = std::fopen(fullT3x, "rb");
     if (!ft) return false;
+    std::setvbuf(ft, sUiIoBuf, _IOFBF, sizeof(sUiIoBuf));
     Tex3DS_Texture t3x = Tex3DS_TextureImportStdio(ft, &tex_, nullptr, false);
     std::fclose(ft);
     if (!t3x) return false;
@@ -112,7 +122,11 @@ void UiAtlas::drawSpriteRotated(UiSpriteId id, float cx, float cy, float w, floa
 
 bool BitmapFont::load(const char* t3xPath, const char* binPath) {
     shutdown();
-    FILE* fb = std::fopen(binPath, "rb");
+    char fullBin[128];
+    char fullT3x[128];
+    AssetPath::resolve(binPath, fullBin, sizeof(fullBin));
+    AssetPath::resolve(t3xPath, fullT3x, sizeof(fullT3x));
+    FILE* fb = std::fopen(fullBin, "rb");
     if (!fb) return false;
     char magic[4]{};
     if (std::fread(magic, 1, 4, fb) != 4 || std::memcmp(magic, "P3FN", 4) != 0) {
@@ -133,8 +147,9 @@ bool BitmapFont::load(const char* t3xPath, const char* binPath) {
     }
     std::fclose(fb);
 
-    FILE* ft = std::fopen(t3xPath, "rb");
+    FILE* ft = std::fopen(fullT3x, "rb");
     if (!ft) return false;
+    std::setvbuf(ft, sUiIoBuf, _IOFBF, sizeof(sUiIoBuf));
     Tex3DS_Texture t3x = Tex3DS_TextureImportStdio(ft, &tex_, nullptr, false);
     std::fclose(ft);
     if (!t3x) return false;
