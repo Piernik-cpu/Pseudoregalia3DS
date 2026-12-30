@@ -1284,19 +1284,28 @@ ALL_PLAYABLE_ZONES = [
 ]
 
 
-def main():
-    ap = argparse.ArgumentParser(description="Convert UE5 .umap to .p3z v2")
-    ap.add_argument("zones", nargs="*", default=["ZONE_Dungeon"])
-    ap.add_argument("--all", action="store_true")
-    args = ap.parse_args()
-    targets = ALL_PLAYABLE_ZONES if args.all else args.zones
+def run(
+    content_root: Path = CONTENT_ROOT,
+    work_dir: Path = BUILD_DIR,
+    out_dir: Path = BUILD_DIR / "romfs",
+    bin_dir: Path | None = None,
+    zones: list[str] | None = None,
+    all_zones: bool = True,
+) -> dict:
+    global CONTENT_ROOT, BUILD_DIR, ROMFS_ZONES, ROMFS_DATA
+    del bin_dir
+    CONTENT_ROOT = Path(content_root)
+    BUILD_DIR = Path(work_dir)
+    ROMFS_ZONES = Path(out_dir) / "zones"
+    ROMFS_DATA = Path(out_dir) / "data"
 
+    targets = ALL_PLAYABLE_ZONES if (all_zones or not zones) else zones
     mat_db = json.loads((BUILD_DIR / "material_map.json").read_text()) if (BUILD_DIR / "material_map.json").exists() else {}
     dialogues: list[tuple[str, str]] = []
     for z in targets:
         convert_zone(z, mat_db, dialogues)
 
-    if args.all:
+    if all_zones or len(targets) == len(ALL_PLAYABLE_ZONES):
         ROMFS_DATA.mkdir(parents=True, exist_ok=True)
         dbuf = bytearray(struct.pack("<4sI", b"P3DL", len(dialogues)))
         for key, txt in dialogues:
@@ -1305,6 +1314,24 @@ def main():
             dbuf += struct.pack("<24s360s", kb, tb)
         (ROMFS_DATA / "dialogues.bin").write_bytes(bytes(dbuf))
         print(f"Exported {len(dialogues)} dialogues -> dialogues.bin ({len(dbuf)/1024:.1f} KB)")
+    return {"zones": len(targets), "dialogues": len(dialogues)}
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Convert UE5 .umap to .p3z v2")
+    ap.add_argument("zones", nargs="*", default=["ZONE_Dungeon"])
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--content-root", type=Path, default=CONTENT_ROOT)
+    ap.add_argument("--work-dir", type=Path, default=BUILD_DIR)
+    ap.add_argument("--out-dir", type=Path, default=BUILD_DIR / "romfs")
+    args = ap.parse_args()
+    run(
+        content_root=args.content_root,
+        work_dir=args.work_dir,
+        out_dir=args.out_dir,
+        zones=args.zones,
+        all_zones=args.all,
+    )
 
 
 if __name__ == "__main__":

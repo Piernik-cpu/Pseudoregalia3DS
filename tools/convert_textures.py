@@ -378,23 +378,48 @@ ALL_PLAYABLE_ZONES = [
 ]
 
 
-def main():
-    ap = argparse.ArgumentParser(description="Convert UE5 Texture2Ds to 3DS .t3x")
-    ap.add_argument("--zones", nargs="*", default=["ZONE_Dungeon"])
-    ap.add_argument("--all-zones", action="store_true")
-    ap.add_argument("--all", action="store_true")
-    ap.add_argument("--materials-only", action="store_true")
-    ap.add_argument("--no-tex3ds", action="store_true")
-    args = ap.parse_args()
+def _encode_t3x(fmt: str, img: Image.Image, out_t3x: Path, work_dir: Path, bin_dir: Path, use_tex3ds: bool) -> None:
+    if use_tex3ds:
+        png_path = work_dir / f"{out_t3x.stem}.png"
+        img.save(png_path)
+        if shutil.which("tex3ds"):
+            subprocess.run(["tex3ds", "-f", fmt, "-o", str(out_t3x), str(png_path)], check=True)
+        else:
+            subprocess.run(["./tools/run-dkp.sh", "tex3ds", "-f", fmt, "-o", out_t3x.as_posix(), png_path.as_posix()], check=True)
+        return
+    enc = bin_dir / ("t3x_enc.exe" if sys.platform == "win32" else "t3x_enc")
+    rgba_path = work_dir / f"{out_t3x.stem}.rgba"
+    rgba_path.write_bytes(img.convert("RGBA").tobytes())
+    subprocess.run([str(enc.resolve()), fmt, str(img.width), str(img.height), str(rgba_path), str(out_t3x)], check=True)
 
-    zones = ALL_PLAYABLE_ZONES if args.all_zones else args.zones
+
+def run(
+    content_root: Path = CONTENT_ROOT,
+    work_dir: Path = BUILD_DIR,
+    out_dir: Path = BUILD_DIR / "romfs",
+    bin_dir: Path | None = None,
+    zones: list[str] | None = None,
+    all_zones: bool = True,
+    include_all: bool = False,
+    materials_only: bool = False,
+    use_tex3ds: bool = False,
+    no_encode: bool = False,
+) -> dict:
+    global CONTENT_ROOT, BUILD_DIR, ROMFS_TEX, TMP_TEX
+    import shutil as _shutil
+    CONTENT_ROOT = Path(content_root)
+    BUILD_DIR = Path(work_dir)
+    ROMFS_TEX = Path(out_dir) / "tex"
+    TMP_TEX = BUILD_DIR / "tmp_tex"
+    bdir = Path(bin_dir) if bin_dir is not None else (Path(__file__).resolve().parent / "bin")
+    zones = ALL_PLAYABLE_ZONES if (all_zones or not zones) else zones
 
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     ROMFS_TEX.mkdir(parents=True, exist_ok=True)
     TMP_TEX.mkdir(parents=True, exist_ok=True)
 
     mats = build_material_map()
-    if args.materials_only:
+    if materials_only:
         tex_index = json.loads((BUILD_DIR / "tex_index.json").read_text())
         tex_has_alpha: dict[int, bool] = {}
         manifest_path = ROMFS_TEX / "tex_manifest.bin"
@@ -411,15 +436,16 @@ def main():
             entry["has_alpha"] = tex_has_alpha.get(tid, False)
         (BUILD_DIR / "material_map.json").write_text(json.dumps(mats, indent=2))
         print(f"Updated material_map.json with {len(mats)} entries (materials-only mode, {len(tex_index)} textures mapped)")
-        return
+        return {"count": len(tex_index)}
 
-    tex_paths = collect_needed_textures(mats, zones, args.all)
+    tex_paths = collect_needed_textures(mats, zones, include_all)
     print(f"Found {len(mats)} material entries; converting {len(tex_paths)} textures...")
 
     tex_index: dict[str, int] = {}
     tex_has_alpha: dict[int, bool] = {}
     commands: list[str] = []
     manifest_entries: list[tuple[int, int, int, int, int]] = []
+    enc = bdir / ("t3x_enc.exe" if sys.platform == "win32" else "t3x_enc")
 
     for tid, game_path in enumerate(tex_paths):
         uasset_p = resolve_pkg_path(game_path)
@@ -436,7 +462,6 @@ def main():
         tw = nearest_pow2_capped(img.width, cap)
         th = nearest_pow2_capped(img.height, cap)
         if (img.width, img.height) != (tw, th):
-            # Crisp pixel art for retro textures <= 128px
             resample = Image.Resampling.NEAREST if (max(img.size) <= 128 and not is_sky) else Image.Resampling.BILINEAR
             img = img.resize((tw, th), resample)
 
@@ -446,9 +471,6 @@ def main():
             fmt_flag = "rgba5551"
             fmt_id = 2
         elif is_char:
-            # Character textures: genuine cutout decals (sybilFaceTextures, >20% alpha==0) -> rgba5551;
-            # opaque character bodies (playerTexTemp, etc.) -> rgb565 with alpha=255 to avoid ETC1A4 quirks
-            import numpy as np
             alpha_arr = img.getchannel("A").tobytes()
             zero_frac = alpha_arr.count(0) / max(1, len(alpha_arr))
             if has_alpha and zero_frac > 0.20:
@@ -466,7 +488,6 @@ def main():
             fmt_flag = "etc1"
             fmt_id = 0
 
-        # Edge-dilate RGB into alpha==0 pixels on cutout textures (skip pure-white VFX glow masks)
         if has_alpha and not is_ui and "/VFX/" not in game_path:
             import numpy as np
             arr = np.array(img, dtype=np.float32)
@@ -480,7 +501,6 @@ def main():
                         break
                     acc = np.zeros_like(rgb)
                     cnt = np.zeros(valid.shape, dtype=np.float32)
-                    # 4-neighbor average from already-valid pixels
                     for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
                         sy0 = max(0, -dy); sy1 = rgb.shape[0] - max(0, dy)
                         sx0 = max(0, -dx); sx1 = rgb.shape[1] - max(0, dx)
@@ -498,18 +518,29 @@ def main():
                 arr[~valid, :3] = 0.0
                 img = Image.fromarray(arr.astype(np.uint8), mode="RGBA")
 
-        png_path = TMP_TEX / f"{tid}.png"
         t3x_path = ROMFS_TEX / f"{tid}.t3x"
-        img.save(png_path)
-        commands.append(f"tex3ds -f {fmt_flag} -o {t3x_path.as_posix()} {png_path.as_posix()}")
+        if not no_encode:
+            if use_tex3ds:
+                png_path = TMP_TEX / f"{tid}.png"
+                img.save(png_path)
+                commands.append(f"tex3ds -f {fmt_flag} -o {t3x_path.as_posix()} {png_path.as_posix()}")
+            else:
+                rgba_path = TMP_TEX / f"{tid}.rgba"
+                rgba_path.write_bytes(img.convert("RGBA").tobytes())
+                subprocess.run(
+                    [str(enc.resolve()), fmt_flag, str(tw), str(th), str(rgba_path), str(t3x_path)],
+                    check=True,
+                )
         tex_index[game_path] = tid
         tex_has_alpha[tid] = has_alpha
         manifest_entries.append((tid, tw, th, fmt_id, 1 if has_alpha else 0))
 
-    if commands:
+    if use_tex3ds and commands and not no_encode:
         script_path = TMP_TEX / "run_tex3ds.sh"
         script_path.write_text("#!/usr/bin/env bash\nset -e\n" + "\n".join(commands) + "\n")
-        if not args.no_tex3ds:
+        if _shutil.which("tex3ds"):
+            subprocess.run(["bash", str(script_path)], check=True)
+        else:
             subprocess.run(["./tools/run-dkp.sh", "bash", script_path.as_posix()], check=True)
 
     manifest_buf = bytearray(struct.pack("<4sI", b"P3TX", len(manifest_entries)))
@@ -526,7 +557,36 @@ def main():
     (BUILD_DIR / "material_map.json").write_text(json.dumps(mats, indent=2))
     (BUILD_DIR / "tex_index.json").write_text(json.dumps(tex_index, indent=2))
     total_t3x = sum(p.stat().st_size for p in ROMFS_TEX.glob("*.t3x"))
-    print(f"Prepared {len(manifest_entries)} textures ({total_t3x / 1024:.1f} KB existing .t3x)")
+    print(f"Prepared {len(manifest_entries)} textures ({total_t3x / 1024:.1f} KB .t3x)")
+    return {"count": len(manifest_entries), "total_bytes": total_t3x}
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Convert UE5 Texture2Ds to 3DS .t3x")
+    ap.add_argument("--zones", nargs="*", default=["ZONE_Dungeon"])
+    ap.add_argument("--all-zones", action="store_true")
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--materials-only", action="store_true")
+    ap.add_argument("--use-tex3ds", action="store_true")
+    ap.add_argument("--no-tex3ds", action="store_true")
+    ap.add_argument("--content-root", type=Path, default=CONTENT_ROOT)
+    ap.add_argument("--work-dir", type=Path, default=BUILD_DIR)
+    ap.add_argument("--out-dir", type=Path, default=BUILD_DIR / "romfs")
+    ap.add_argument("--bin-dir", type=Path, default=Path(__file__).resolve().parent / "bin")
+    args = ap.parse_args()
+
+    run(
+        content_root=args.content_root,
+        work_dir=args.work_dir,
+        out_dir=args.out_dir,
+        bin_dir=args.bin_dir,
+        zones=args.zones,
+        all_zones=args.all_zones,
+        include_all=args.all,
+        materials_only=args.materials_only,
+        use_tex3ds=args.use_tex3ds,
+        no_encode=args.no_tex3ds,
+    )
 
 
 if __name__ == "__main__":

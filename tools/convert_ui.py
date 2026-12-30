@@ -253,21 +253,62 @@ def bake_bitmap_font(font_path: Path, px_size: int, aw: int, ah: int, out_stem: 
     return png_p, ROMFS_UI / f"{out_stem}.t3x"
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--no-tex3ds", action="store_true")
-    args = ap.parse_args()
+def run(
+    content_root: Path = CONTENT_ROOT,
+    work_dir: Path = BUILD_DIR,
+    out_dir: Path = BUILD_DIR / "romfs",
+    bin_dir: Path | None = None,
+    use_tex3ds: bool = False,
+    no_encode: bool = False,
+) -> dict:
+    global CONTENT_ROOT, UI_TEX_ROOT, FONT_DISPLAY_PATH, FONT_BODY_PATH, BUILD_DIR, ROMFS_UI, TMP_UI
+    import shutil
+    CONTENT_ROOT = Path(content_root)
+    UI_TEX_ROOT = CONTENT_ROOT / "MatTex/Textures/UI"
+    FONT_DISPLAY_PATH = CONTENT_ROOT / "UI/Fonts/CoventryGarden.ufont"
+    FONT_BODY_PATH = CONTENT_ROOT / "UI/Fonts/semplicita_medium.ufont"
+    BUILD_DIR = Path(work_dir)
+    ROMFS_UI = Path(out_dir) / "ui"
+    TMP_UI = BUILD_DIR / "tmp_ui"
+    bdir = Path(bin_dir) if bin_dir is not None else (Path(__file__).resolve().parent / "bin")
 
     jobs = [
         (*build_ui_atlas(), "rgba4444"),
         (*bake_bitmap_font(FONT_DISPLAY_PATH, 22, 256, 256, "font_display"), "rgba4444"),
         (*bake_bitmap_font(FONT_BODY_PATH, 13, 256, 128, "font_body"), "rgba4444"),
     ]
-    cmds = [f"tex3ds -f {fmt} -o {t3x.as_posix()} {png.as_posix()}" for png, t3x, fmt in jobs]
-    sh_p = TMP_UI / "run_ui_tex3ds.sh"
-    sh_p.write_text("#!/usr/bin/env bash\nset -e\n" + "\n".join(cmds) + "\n")
-    if not args.no_tex3ds:
-        subprocess.run(["./tools/run-dkp.sh", "bash", str(sh_p)], check=True)
+    if not no_encode:
+        if use_tex3ds:
+            cmds = [f"tex3ds -f {fmt} -o {t3x.as_posix()} {png.as_posix()}" for png, t3x, fmt in jobs]
+            sh_p = TMP_UI / "run_ui_tex3ds.sh"
+            sh_p.write_text("#!/usr/bin/env bash\nset -e\n" + "\n".join(cmds) + "\n")
+            if shutil.which("tex3ds"):
+                subprocess.run(["bash", str(sh_p)], check=True)
+            else:
+                subprocess.run(["./tools/run-dkp.sh", "bash", str(sh_p)], check=True)
+        else:
+            enc = bdir / ("t3x_enc.exe" if sys.platform == "win32" else "t3x_enc")
+            for png, t3x, fmt in jobs:
+                im = Image.open(png).convert("RGBA")
+                rgba_p = png.with_suffix(".rgba")
+                rgba_p.write_bytes(im.tobytes())
+                subprocess.run(
+                    [str(enc.resolve()), fmt, str(im.width), str(im.height), str(rgba_p), str(t3x)],
+                    check=True,
+                )
+    return {"count": len(jobs)}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--use-tex3ds", action="store_true")
+    ap.add_argument("--no-tex3ds", action="store_true")
+    ap.add_argument("--content-root", type=Path, default=CONTENT_ROOT)
+    ap.add_argument("--work-dir", type=Path, default=BUILD_DIR)
+    ap.add_argument("--out-dir", type=Path, default=BUILD_DIR / "romfs")
+    ap.add_argument("--bin-dir", type=Path, default=Path(__file__).resolve().parent / "bin")
+    args = ap.parse_args()
+    run(args.content_root, args.work_dir, args.out_dir, args.bin_dir, args.use_tex3ds, args.no_tex3ds)
 
 
 if __name__ == "__main__":

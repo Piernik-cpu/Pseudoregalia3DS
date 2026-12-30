@@ -331,7 +331,24 @@ def convert_skel_as_static_prop(name: str, game_rel: str, out_dir: Path, color_r
     return True
 
 
-def main():
+def run(
+    content_root: Path = CONTENT_ROOT,
+    work_dir: Path = BUILD_DIR,
+    out_dir: Path = BUILD_DIR / "romfs",
+    bin_dir: Path | None = None,
+) -> dict:
+    global CONTENT_ROOT, BUILD_DIR, ROMFS_PROPS
+    del bin_dir
+    import convert_zone
+    import convert_skel
+    CONTENT_ROOT = Path(content_root)
+    BUILD_DIR = Path(work_dir)
+    ROMFS_PROPS = Path(out_dir) / "props"
+    convert_zone.CONTENT_ROOT = CONTENT_ROOT
+    convert_zone.BUILD_DIR = BUILD_DIR
+    convert_skel.CONTENT_ROOT = CONTENT_ROOT
+    convert_skel.BUILD_DIR = BUILD_DIR
+
     ROMFS_PROPS.mkdir(parents=True, exist_ok=True)
     mat_db = json.loads((BUILD_DIR / "material_map.json").read_text()) if (BUILD_DIR / "material_map.json").exists() else {}
     tex_idx = json.loads((BUILD_DIR / "tex_index.json").read_text()) if (BUILD_DIR / "tex_index.json").exists() else {}
@@ -347,7 +364,6 @@ def main():
     fw_tex = tex_idx.get("/Game/MatTex/Textures/T_GridChecker_A", -1)
     make_force_wall(ROMFS_PROPS, fw_tex)
 
-    # Static props from UE5
     convert_static_prop("save_crystal", "Meshes/Environment/Props/save_crystal.uasset", mat_db, ROMFS_PROPS, default_color=(242, 252, 255, 255), flags=0, scale_override=0.62)
     convert_static_prop("small_key", "Meshes/Environment/Props/smallKey.uasset", mat_db, ROMFS_PROPS, default_color=(215, 230, 250, 255), flags=1)
     convert_static_prop("big_key", "Meshes/Environment/Props/bigKey.uasset", mat_db, ROMFS_PROPS, default_color=(255, 212, 85, 255), flags=1)
@@ -365,11 +381,21 @@ def main():
     if not (ROMFS_PROPS / "breakable_block.p3sm").exists():
         make_octa_sphere(ROMFS_PROPS, "breakable_block", 0.9, (210, 165, 140, 255), subdivisions=0, flags=0)
 
-    # Skeletal props baked at bind pose (align weapons to +Z skeletal bone space)
     convert_skel_as_static_prop("main_weapon", "Meshes/Characters/mainWeapon.uasset", ROMFS_PROPS, color_rgba=(245, 248, 255, 255), flags=1, align_skel_forward=True)
     convert_skel_as_static_prop("keeper_sword", "Meshes/Skeletal/Material/keeper_Sword.uasset", ROMFS_PROPS, color_rgba=(220, 210, 235, 255), align_skel_forward=True)
     convert_skel_as_static_prop("lever", "Meshes/Environment/Props/SK_leverArmatture.uasset", ROMFS_PROPS, color_rgba=(235, 195, 115, 255))
     convert_skel_as_static_prop("megadoor", "Meshes/Environment/Props/SK_Megadoor.uasset", ROMFS_PROPS, color_rgba=(185, 150, 95, 255))
+    return {"count": len(list(ROMFS_PROPS.glob("*.p3sm")))}
+
+
+def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--content-root", type=Path, default=CONTENT_ROOT)
+    ap.add_argument("--work-dir", type=Path, default=BUILD_DIR)
+    ap.add_argument("--out-dir", type=Path, default=BUILD_DIR / "romfs")
+    args = ap.parse_args()
+    run(args.content_root, args.work_dir, args.out_dir)
 
 
 if __name__ == "__main__":

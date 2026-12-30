@@ -60,11 +60,28 @@ def safe_props(pkg: UEPackage, ex: dict) -> dict:
         return {}
 
 
-def main():
+def run(
+    content_root: Path = CONTENT_ROOT,
+    work_dir: Path = BUILD_DIR,
+    out_dir: Path = BUILD_DIR / "romfs",
+    bin_dir: Path | None = None,
+    use_tex3ds: bool = False,
+    no_encode: bool = False,
+) -> dict:
+    global CONTENT_ROOT, BUILD_DIR, ROMFS_MAPS, TMP_MAPS
+    import shutil
+    CONTENT_ROOT = Path(content_root)
+    BUILD_DIR = Path(work_dir)
+    ROMFS_MAPS = Path(out_dir) / "maps"
+    TMP_MAPS = BUILD_DIR / "tmp_maps"
+    bdir = Path(bin_dir) if bin_dir is not None else (Path(__file__).resolve().parent / "bin")
+    enc = bdir / ("t3x_enc.exe" if sys.platform == "win32" else "t3x_enc")
+
     ROMFS_MAPS.mkdir(parents=True, exist_ok=True)
     TMP_MAPS.mkdir(parents=True, exist_ok=True)
 
     tex3ds_cmds = []
+    converted = 0
     for zone_name, folder, ui_name in ZONE_MAP_META:
         ui_path = CONTENT_ROOT / "UI/Map" / f"{ui_name}.uasset"
         if not ui_path.exists():
@@ -121,7 +138,6 @@ def main():
         canvas_h = max(1.0, max_cy - min_cy)
         aspect = canvas_w / canvas_h
 
-        # Fit canvas centered inside 256x256 RGBA preserving exact aspect ratio
         if canvas_w >= canvas_h:
             fit_w = 256
             fit_h = max(16, int(round(256.0 * (canvas_h / canvas_w))))
@@ -137,7 +153,6 @@ def main():
             (off_y + fit_h) / 256.0,
         ]
 
-        # Render onto high-res canvas first for accurate alpha bboxes, then downscale
         hi_max = 512
         if canvas_w >= canvas_h:
             hi_w = hi_max
@@ -170,7 +185,6 @@ def main():
             hi_comp = Image.alpha_composite(hi_comp, layer)
 
             alpha = np.array(layer.getchannel("A"))
-            # Use opaque core (alpha > 128) to avoid stray semi-transparent fringes (fixes Dungeon rm 17)
             ys, xs = np.nonzero(alpha > 128)
             if len(xs) == 0:
                 ys, xs = np.nonzero(alpha > 20)
@@ -188,17 +202,24 @@ def main():
                     ],
                 }
 
-        # Letterbox/center inside 256x256
         out_img = Image.new("RGBA", (256, 256), (18, 14, 28, 255))
         fitted = hi_comp.resize((fit_w, fit_h), Image.Resampling.LANCZOS)
         out_img.paste(fitted, (off_x, off_y))
 
-        png_p = TMP_MAPS / f"{zone_name}_full.png"
         t3x_p = ROMFS_MAPS / f"{zone_name}_full.t3x"
-        out_img.save(png_p)
-        tex3ds_cmds.append(f"tex3ds -f rgba5551 -o {t3x_p.as_posix()} {png_p.as_posix()}")
+        if not no_encode:
+            if use_tex3ds:
+                png_p = TMP_MAPS / f"{zone_name}_full.png"
+                out_img.save(png_p)
+                tex3ds_cmds.append(f"tex3ds -f rgba5551 -o {t3x_p.as_posix()} {png_p.as_posix()}")
+            else:
+                rgba_p = TMP_MAPS / f"{zone_name}_full.rgba"
+                rgba_p.write_bytes(out_img.convert("RGBA").tobytes())
+                subprocess.run(
+                    [str(enc.resolve()), "rgba5551", "256", "256", str(rgba_p), str(t3x_p)],
+                    check=True,
+                )
 
-        # Parse BP_MapVolume_C union world AABBs from .umap
         umap = UEPackage(CONTENT_ROOT / "Maps" / f"{zone_name}.umap")
         exp_props = {}
         for ex in umap.exports:
@@ -259,7 +280,6 @@ def main():
 
         coef_xz, _, _, _ = np.linalg.lstsq(W_mat[:, [0, 2, 3]], UV_mat, rcond=None)
         if zone_name == "ZONE_Exterior":
-            # Only 4 rooms -> XZ fit avoids overfitting Y
             affine_u = [float(coef_xz[0, 0]), 0.0, float(coef_xz[1, 0]), float(coef_xz[2, 0])]
             affine_v = [float(coef_xz[0, 1]), 0.0, float(coef_xz[1, 1]), float(coef_xz[2, 1])]
         else:
@@ -330,12 +350,29 @@ def main():
             f"axis=({'+' if axis_sign[0]>0 else '-'}{ax_names[axis_idx[0]]},"
             f"{'+' if axis_sign[1]>0 else '-'}{ax_names[axis_idx[1]]})"
         )
+        converted += 1
 
-    if tex3ds_cmds:
+    if use_tex3ds and tex3ds_cmds and not no_encode:
         sh_p = TMP_MAPS / "run_maps_tex3ds.sh"
         sh_p.write_text("#!/usr/bin/env bash\nset -e\n" + "\n".join(tex3ds_cmds) + "\n")
-        if not ("--no-tex3ds" in sys.argv):
+        if shutil.which("tex3ds"):
+            subprocess.run(["bash", str(sh_p)], check=True)
+        else:
             subprocess.run(["./tools/run-dkp.sh", "bash", sh_p.as_posix()], check=True)
+    return {"count": converted}
+
+
+def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--use-tex3ds", action="store_true")
+    ap.add_argument("--no-tex3ds", action="store_true")
+    ap.add_argument("--content-root", type=Path, default=CONTENT_ROOT)
+    ap.add_argument("--work-dir", type=Path, default=BUILD_DIR)
+    ap.add_argument("--out-dir", type=Path, default=BUILD_DIR / "romfs")
+    ap.add_argument("--bin-dir", type=Path, default=Path(__file__).resolve().parent / "bin")
+    args = ap.parse_args()
+    run(args.content_root, args.work_dir, args.out_dir, args.bin_dir, args.use_tex3ds, args.no_tex3ds)
 
 
 if __name__ == "__main__":

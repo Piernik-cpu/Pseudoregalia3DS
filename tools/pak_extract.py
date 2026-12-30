@@ -1,35 +1,137 @@
 #!/usr/bin/env python3
-"""Pak v11 extractor for Pseudoregalia (Steam) using libooz.so for Oodle Kraken."""
+"""Cross-platform Pak v11 extractor for Pseudoregalia (Steam) using libooz.so / ooz.dll."""
+
+from __future__ import annotations
 
 import argparse
 import ctypes
 import hashlib
 import os
+import re
 import struct
 import sys
 import time
 from pathlib import Path
 
 PAK_MAGIC = 0x5A6F12E1
+PAK_REL_PATHS = (
+    "pseudoregalia/Content/Paks/pseudoregalia-Windows.pak",
+    "Content/Paks/pseudoregalia-Windows.pak",
+    "Paks/pseudoregalia-Windows.pak",
+    "pseudoregalia-Windows.pak",
+)
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def parse_steam_library_folders(vdf_path: Path) -> list[Path]:
+    """Parse Steam steamapps/libraryfolders.vdf and return all library root paths."""
+    if not vdf_path.is_file():
+        return []
+    try:
+        txt = vdf_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return []
+    paths: list[Path] = []
+    seen: set[str] = set()
+    for m in re.finditer(r'"path"\s*"([^"]+)"', txt, flags=re.IGNORECASE):
+        raw = m.group(1).replace("\\\\", "\\")
+        norm = raw.lower() if sys.platform == "win32" else raw
+        if norm not in seen:
+            seen.add(norm)
+            paths.append(Path(raw))
+    return paths
+
+
+def _steam_roots() -> list[Path]:
+    roots: list[Path] = []
+    if sys.platform == "win32":
+        try:
+            import winreg  # type: ignore
+
+            for hive, subkey, valname in (
+                (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+            ):
+                try:
+                    with winreg.OpenKey(hive, subkey) as k:
+                        val, _ = winreg.QueryValueEx(k, valname)
+                        if val:
+                            roots.append(Path(str(val)))
+                except OSError:
+                    continue
+        except ImportError:
+            pass
+        roots.extend([
+            Path(r"C:\Program Files (x86)\Steam"),
+            Path(r"C:\Program Files\Steam"),
+        ])
+    elif sys.platform == "darwin":
+        roots.append(Path.home() / "Library/Application Support/Steam")
+    else:
+        roots.extend([
+            Path.home() / ".local/share/Steam",
+            Path.home() / ".steam/steam",
+            Path.home() / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+        ])
+    return roots
+
+
+def resolve_pak_path(path_or_dir: str | Path | None) -> Path | None:
+    """Resolve either a .pak file path or a Pseudoregalia install/content directory."""
+    if not path_or_dir:
+        return None
+    p = Path(str(path_or_dir).strip().strip('"').strip("'")).expanduser()
+    if p.is_file():
+        return p
+    if p.is_dir():
+        for rel in PAK_REL_PATHS:
+            cand = p / rel
+            if cand.is_file():
+                return cand
+    return None
 
 
 def find_default_pak() -> str:
     env_pak = os.environ.get("PSEUDOREGALIA_PAK", "").strip()
     if env_pak:
-        return env_pak
-    candidates = [
-        Path.home() / ".local/share/Steam/steamapps/common/Pseudoregalia/pseudoregalia/Content/Paks/pseudoregalia-Windows.pak",
-        Path.home() / ".steam/steam/steamapps/common/Pseudoregalia/pseudoregalia/Content/Paks/pseudoregalia-Windows.pak",
-        Path.home() / ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/Pseudoregalia/pseudoregalia/Content/Paks/pseudoregalia-Windows.pak",
-    ]
-    for cand in candidates:
+        rp = resolve_pak_path(env_pak)
+        if rp is not None:
+            return str(rp)
+
+    lib_roots: list[Path] = []
+    seen_libs: set[str] = set()
+    for sr in _steam_roots():
+        for lib in [sr, *parse_steam_library_folders(sr / "steamapps/libraryfolders.vdf")]:
+            key = str(lib).lower() if sys.platform == "win32" else str(lib)
+            if key not in seen_libs:
+                seen_libs.add(key)
+                lib_roots.append(lib)
+
+    for lib in lib_roots:
+        cand = lib / "steamapps/common/Pseudoregalia/pseudoregalia/Content/Paks/pseudoregalia-Windows.pak"
         if cand.is_file():
             return str(cand)
     return ""
 
 
-def load_ooz(lib_path: str):
-    lib = ctypes.CDLL(lib_path)
+def find_libooz(bin_dir: Path | None = None) -> Path:
+    lib_name = "ooz.dll" if sys.platform == "win32" else "libooz.so"
+    candidates = []
+    if bin_dir is not None:
+        candidates.append(Path(bin_dir) / lib_name)
+    candidates.append(REPO_ROOT / "tools/bin" / lib_name)
+    for c in candidates:
+        if c.is_file():
+            return c
+    raise FileNotFoundError(f"Could not find {lib_name} in {[str(c) for c in candidates]}")
+
+
+def load_ooz(lib_path: str | Path):
+    lp = Path(lib_path).resolve()
+    if sys.platform == "win32" and hasattr(os, "add_dll_directory"):
+        os.add_dll_directory(str(lp.parent))
+    lib = ctypes.CDLL(str(lp))
     lib.ooz_decompress.argtypes = [
         ctypes.c_void_p,
         ctypes.c_size_t,
@@ -65,9 +167,7 @@ def parse_pak_footer(f) -> dict:
         raise RuntimeError("Could not locate Pak footer magic")
     start = idx - 17
     encrypted_index = tail[start + 16]
-    magic, version, index_offset, index_size = struct.unpack_from(
-        "<IIQQ", tail, start + 17
-    )
+    magic, version, index_offset, index_size = struct.unpack_from("<IIQQ", tail, start + 17)
     if magic != PAK_MAGIC or version != 11:
         raise RuntimeError(f"Unsupported Pak magic=0x{magic:08x} version={version}")
     if encrypted_index:
@@ -89,9 +189,7 @@ def parse_pak_footer(f) -> dict:
 
 
 def read_inline_entry_header(f, offset: int, version: int) -> tuple[list[tuple[int, int]], int]:
-    """Read inline FPakEntry header at `offset` and return (blocks, payload_start)."""
     f.seek(offset)
-    # Offset(8), Size(8), UncompressedSize(8), CompressionMethod(4), Hash(20)
     base = f.read(48)
     _off, _sz, _unc, comp_method = struct.unpack_from("<QQQI", base, 0)
     blocks = []
@@ -101,13 +199,12 @@ def read_inline_entry_header(f, offset: int, version: int) -> tuple[list[tuple[i
         for i in range(num_blocks):
             b_start, b_end = struct.unpack_from("<QQ", raw_blocks, i * 16)
             blocks.append((b_start, b_end))
-    # Flags(1), CompressionBlockSize(4)
     _flags, _blk_sz = struct.unpack("<BI", f.read(5))
     payload_start = f.tell()
     return blocks, payload_start
 
 
-def extract_pak(pak_path: str, out_dir: str, libooz_path: str, verify_sha1: bool = True) -> dict:
+def extract_pak(pak_path: str | Path, out_dir: str | Path, libooz_path: str | Path, verify_sha1: bool = True) -> dict:
     ooz = load_ooz(libooz_path)
     out_root = Path(out_dir)
     out_root.mkdir(parents=True, exist_ok=True)
@@ -121,11 +218,11 @@ def extract_pak(pak_path: str, out_dir: str, libooz_path: str, verify_sha1: bool
 
         f.seek(footer["index_offset"])
         idx = f.read(footer["index_size"])
-        if hashlib.sha1(idx).digest() != footer["index_sha1"]:
+        if verify_sha1 and hashlib.sha1(idx).digest() != footer["index_sha1"]:
             raise RuntimeError("Pak primary index SHA-1 mismatch")
 
         off = 0
-        mount_point, off = read_fstring(idx, off)
+        _mount_point, off = read_fstring(idx, off)
         num_entries, _path_hash_seed = struct.unpack_from("<IQ", idx, off)
         off += 12
 
@@ -154,10 +251,9 @@ def extract_pak(pak_path: str, out_dir: str, libooz_path: str, verify_sha1: bool
 
         f.seek(fd_offset)
         fd = f.read(fd_size)
-        if hashlib.sha1(fd).digest() != fd_sha1:
+        if verify_sha1 and hashlib.sha1(fd).digest() != fd_sha1:
             raise RuntimeError("Pak FullDirectoryIndex SHA-1 mismatch")
 
-        # Parse FullDirectoryIndex
         fo = 0
         num_dirs = struct.unpack_from("<I", fd, fo)[0]
         fo += 4
@@ -189,7 +285,6 @@ def extract_pak(pak_path: str, out_dir: str, libooz_path: str, verify_sha1: bool
             is_sz32 = (flags >> 29) & 1
             comp_method_idx = (flags >> 23) & 0x3F
             is_encrypted = (flags >> 22) & 1
-            blocks_count = (flags >> 6) & 0xFFFF
             block_size_bits = flags & 0x3F
             block_size = block_size_bits << 11
 
@@ -202,9 +297,7 @@ def extract_pak(pak_path: str, out_dir: str, libooz_path: str, verify_sha1: bool
             uncompressed_size = struct.unpack_from("<I" if is_unc32 else "<Q", enc_buf, eo)[0]
             eo += 4 if is_unc32 else 8
 
-            compressed_size = uncompressed_size
             if comp_method_idx != 0:
-                compressed_size = struct.unpack_from("<I" if is_sz32 else "<Q", enc_buf, eo)[0]
                 eo += 4 if is_sz32 else 8
 
             blocks, payload_start = read_inline_entry_header(f, pak_offset, footer["version"])
@@ -222,7 +315,6 @@ def extract_pak(pak_path: str, out_dir: str, libooz_path: str, verify_sha1: bool
                 if not blocks:
                     raise RuntimeError(f"No compression blocks for {rel_path}")
 
-                # In UE Pak v8+, block start/end are relative to pak_offset
                 out_chunks = []
                 remaining = uncompressed_size
                 if block_size == 0 and len(blocks) == 1:
@@ -231,7 +323,6 @@ def extract_pak(pak_path: str, out_dir: str, libooz_path: str, verify_sha1: bool
                     f.seek(pak_offset + b_start)
                     comp_blk = f.read(b_end - b_start)
                     unc_blk_len = min(block_size, remaining) if block_size > 0 else remaining
-                    # +64 bytes safe padding for ooz SIMD/tail writes
                     dst_buf = (ctypes.c_ubyte * (unc_blk_len + 64))()
                     src_buf = (ctypes.c_ubyte * len(comp_blk)).from_buffer_copy(comp_blk)
                     dec = ooz.ooz_decompress(src_buf, len(comp_blk), dst_buf, unc_blk_len)
@@ -262,23 +353,26 @@ def main():
     ap.add_argument(
         "--pak",
         default=find_default_pak(),
-        help="Path to pseudoregalia-Windows.pak (or set PSEUDOREGALIA_PAK)",
+        help="Path to pseudoregalia-Windows.pak or game folder (or set PSEUDOREGALIA_PAK)",
     )
     ap.add_argument("--out", default="extracted")
-    ap.add_argument("--libooz", default="tools/bin/libooz.so")
+    ap.add_argument("--bin-dir", type=Path, default=None)
+    ap.add_argument("--libooz", default=None)
     args = ap.parse_args()
 
-    if not args.pak or not Path(args.pak).is_file():
+    pak = resolve_pak_path(args.pak)
+    if pak is None:
         print(
             "Error: Could not find pseudoregalia-Windows.pak.\n"
-            "Pass --pak /path/to/pseudoregalia-Windows.pak, "
+            "Pass --pak /path/to/pseudoregalia-Windows.pak (or game folder), "
             "run 'make extract PAK=/path/to/pseudoregalia-Windows.pak', "
             "or set PSEUDOREGALIA_PAK.",
             file=sys.stderr,
         )
         sys.exit(2)
 
-    stats = extract_pak(args.pak, args.out, args.libooz)
+    libooz = Path(args.libooz) if args.libooz else find_libooz(args.bin_dir)
+    stats = extract_pak(pak, args.out, libooz)
     print(
         f"Extracted {stats['total']} files "
         f"({stats['compressed']} Oodle, {stats['uncompressed']} raw), "

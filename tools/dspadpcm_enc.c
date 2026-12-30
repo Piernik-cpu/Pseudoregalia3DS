@@ -1,6 +1,9 @@
 /* Clean-room Nintendo DSP-ADPCM (4-bit) encoder for Pseudoregalia3DS (.p3adpcm).
  * Uses the exact Nintendo 3DS DSP-ADPCM hardware decoding formula and per-file
  * optimal 8-pair Q11 LPC predictor training (slot 0 reserved as {0, 0}). */
+#ifndef _CRT_SECURE_NO_WARNINGS
+#define _CRT_SECURE_NO_WARNINGS
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +27,11 @@ typedef struct {
 } P3ADHeader;
 #pragma pack(pop)
 
+#if defined(_MSC_VER) && !defined(__cplusplus)
+typedef char p3ad_header_size_check[(sizeof(P3ADHeader) == 64) ? 1 : -1];
+#else
 _Static_assert(sizeof(P3ADHeader) == 64, "P3ADHeader must be 64 bytes");
+#endif
 
 /* Fallback well-conditioned 8-pair Q11 predictor bank (used only for tiny/silent clips). */
 static const int16_t kDefaultCoefs[16] = {

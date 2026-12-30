@@ -943,7 +943,22 @@ def convert_anim(
     return poses
 
 
-def main():
+def run(
+    content_root: Path = CONTENT_ROOT,
+    work_dir: Path = BUILD_DIR,
+    out_dir: Path = BUILD_DIR / "romfs",
+    bin_dir: Path | None = None,
+) -> dict:
+    global CONTENT_ROOT, BUILD_DIR, ROMFS_SKEL, ROMFS_ANIM, TEX_MANIFEST
+    del bin_dir
+    CONTENT_ROOT = Path(content_root)
+    BUILD_DIR = Path(work_dir)
+    ROMFS_SKEL = Path(out_dir) / "skel"
+    ROMFS_ANIM = Path(out_dir) / "anim"
+    TEX_MANIFEST = Path(out_dir) / "tex/tex_manifest.bin"
+    ROMFS_SKEL.mkdir(parents=True, exist_ok=True)
+    ROMFS_ANIM.mkdir(parents=True, exist_ok=True)
+
     tex_has_alpha = load_tex_has_alpha()
 
     # --- 1. Sybil (12 outfits + spiritForm) ---
@@ -1144,6 +1159,17 @@ def main():
         build_p3sk(em, ROMFS_SKEL / f"{ename}.p3sk", tex_has_alpha=tex_has_alpha)
         for aname, arel in alist:
             convert_anim(CONTENT_ROOT / arel, eskel, em["skel"], ROMFS_ANIM / f"{aname}.p3an", max_frames=28, strip_root_xz=True)
+    return {"skels": len(list(ROMFS_SKEL.glob("*.p3sk"))), "anims": len(list(ROMFS_ANIM.glob("*.p3an")))}
+
+
+def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--content-root", type=Path, default=CONTENT_ROOT)
+    ap.add_argument("--work-dir", type=Path, default=BUILD_DIR)
+    ap.add_argument("--out-dir", type=Path, default=BUILD_DIR / "romfs")
+    args = ap.parse_args()
+    run(args.content_root, args.work_dir, args.out_dir)
 
 
 if __name__ == "__main__":
