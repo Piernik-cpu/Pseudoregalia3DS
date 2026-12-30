@@ -296,7 +296,7 @@ def run_self_test(bin_dir: Path) -> int:
                 '\t"1"\n\t{\n\t\t"path"\t\t"/mnt/games/SteamLibrary"\n\t}\n}\n'
             )
             libs = pak_extract.parse_steam_library_folders(vdf)
-            if len(libs) != 2 or str(libs[1]) != "/mnt/games/SteamLibrary":
+            if len(libs) != 2 or libs[1].as_posix() != "/mnt/games/SteamLibrary":
                 raise RuntimeError(f"Unexpected VDF parse result: {libs}")
             return f"parsed {len(libs)} library roots"
 
