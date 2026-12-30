@@ -2,6 +2,7 @@
 #include <stddef.h>
 
 #ifdef _WIN32
+#include <sys/stat.h>
 #define OOZ_EXPORT __declspec(dllexport)
 #else
 #define OOZ_EXPORT
