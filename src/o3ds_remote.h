@@ -53,6 +53,8 @@ public:
             BottomMode,
             Flush,
             Quit,
+            ReturnTitle,
+            SetOutfit,
         };
         Type type = None;
         int32_t zoneIdx = 0;
@@ -67,6 +69,8 @@ public:
         int32_t maxHp = -1;
         int32_t outfitsMask = -1;
         uint8_t bottomMode = 0;
+        int32_t outfitIdx = 0;
+        uint8_t pantsToggle = 0;
     };
 
     static O3dsRemote& instance();
@@ -89,6 +93,19 @@ public:
     void applyCirclePad(circlePosition& cpad);
     bool pollCommand(PendingCommand& out);
 
+    // Core-0 frame-stepped LZ4+XOR-delta capture (opt-in via REC_START on TCP 5678)
+    bool isRecActive() const { return recActive_.load(std::memory_order_acquire); }
+    float recStepDt() const { return 1.0f / float(recFps_ > 0 ? recFps_ : 30); }
+    int recFixedTicks() const { return (recFps_ <= 30) ? 2 : 1; }
+    void recordSfxEvent(uint32_t bit) {
+        if (recActive_.load(std::memory_order_relaxed)) recSfxMask_ |= bit;
+    }
+    bool recBeginFrame(u32& kHeld, u32& kDown, touchPosition& touch,
+                       bool& touchDown, bool& touchHeld, bool& outGotStep);
+    void recOnFrameSkipped(float slider3d, uint32_t frameIdx, uint8_t appState,
+                           uint8_t zoneIdx, int16_t roomId, uint16_t fpsX10);
+    void recAbort();
+
     // Called on Core 0 immediately before and right after C3D_FrameEnd(0)
     void prepareFrameEndCapture(float slider3d);
     bool onFrameEnd(float slider3d, uint32_t frameIdx, uint8_t appState,
@@ -108,6 +125,9 @@ private:
     static constexpr size_t kBootHdrCap = 4096;
     static constexpr size_t kCsvHdrCap = 512;
     static constexpr size_t kShotBufCap = 36 + 192000 + 153600 + 192000; // P3SC hdr + TopL + Bot + TopR
+    static constexpr size_t kTopBytes = 240u * 400u * 2u;
+    static constexpr size_t kBotBytes = 240u * 320u * 2u;
+    static constexpr uint32_t kRecHashSize = 4096u;
 
     struct RingBuf {
         char* data = nullptr;
@@ -123,6 +143,7 @@ private:
         StreamEvents = 1,
         StreamFrames = 2,
         StreamBoth = 3,
+        Capture = 4,
     };
 
     struct ClientSlot {
@@ -155,6 +176,17 @@ private:
     void refreshStreamCount();
     bool allocShotBuf();
     void freeShotBuf();
+    bool pushCmd(const PendingCommand& pc);
+    int formatStatusJson(char* json, size_t jsonSize);
+    bool recAllocBuffers(uint8_t mask);
+    void recFreeBuffers();
+    void recResetDelta();
+    void recCleanup(bool closeSock);
+    bool recSendAll(const void* data, size_t len);
+    bool recHandleCommandLine(const char* line, bool& outStartStep, bool& outInlineCmd);
+    bool recSendFrame(const uint8_t* topL, const uint8_t* bot, const uint8_t* topR,
+                      uint8_t reqMask, float slider3d, uint32_t frameIdx, uint8_t appState,
+                      uint8_t zoneIdx, int16_t roomId, uint16_t fpsX10);
 
     uint32_t nowMs() const;
 
@@ -165,6 +197,7 @@ private:
     std::atomic<bool> shotReady_{false};
     std::atomic<uint8_t> streamSubscribers_{0};
     std::atomic<uint8_t> connectedClients_{0};
+    std::atomic<bool> recActive_{false};
 
     bool socInited_ = false;
     bool onCore1_ = false;
@@ -182,6 +215,7 @@ private:
     LightLock inputLock_{};
     LightLock cmdLock_{};
     LightLock shotLock_{};
+    LightLock recLock_{};
 
     RingBuf eventRing_{};
     RingBuf frameRing_{};
@@ -215,6 +249,37 @@ private:
     PendingCommand cmdQueue_[kCmdQueueCap]{};
     int cmdHead_ = 0;
     int cmdTail_ = 0;
+
+    // Core-0 frame-stepped capture state (buffers allocated on App Heap only)
+    int recFd_ = -1;
+    int recSlotIdx_ = -1;
+    int recFps_ = 30;
+    uint8_t recDefaultMask_ = 3;
+    uint8_t recStepMask_ = 3;
+    int recBatchRem_ = 0;
+    uint32_t recSeq_ = 0;
+    uint32_t recSfxMask_ = 0;
+    bool recForceKey_ = false;
+    bool recCaptureThisFrame_ = false;
+    bool recHasPrevTop_ = false;
+    bool recHasPrevBot_ = false;
+    bool recHasPrevTopR_ = false;
+    u32 recButtons_ = 0;
+    u32 recPrevButtons_ = 0;
+    int16_t recCpadX_ = 0;
+    int16_t recCpadY_ = 0;
+    bool recTouching_ = false;
+    bool recPrevTouching_ = false;
+    u16 recTouchX_ = 0;
+    u16 recTouchY_ = 0;
+    char recRxBuf_[256]{};
+    size_t recRxLen_ = 0;
+    uint8_t* recPrevTopL_ = nullptr;
+    uint8_t* recPrevBot_ = nullptr;
+    uint8_t* recPrevTopR_ = nullptr;
+    uint8_t* recXorBuf_ = nullptr;
+    uint8_t* recCompBuf_ = nullptr;
+    uint32_t* recLz4Hash_ = nullptr;
 
     ClientSlot clients_[kMaxClients]{};
 };

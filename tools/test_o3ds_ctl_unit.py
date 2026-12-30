@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 
 from o3ds_ctl import (
+    BOT_BYTES,
     BTN_BITS,
     LUMA_CPAD_NEUTRAL,
     LUMA_CPP_NEUTRAL,
@@ -23,10 +24,12 @@ from o3ds_ctl import (
     LUMA_TOUCH_RELEASED,
     O3dsRemoteClient,
     ROOT,
+    TOP_BYTES,
     compose_3ds_screenshot,
     decode_rgb565_framebuffer,
     deploy_cia_fbi,
     encode_luma_packet,
+    lz4_decompress_block,
     parse_buttons,
     run_script_file,
     stream_logs_loop,
@@ -77,6 +80,80 @@ def test_luma_packets() -> None:
     assert struct.unpack("<IIIII", pkt_home)[4] == 1
     pkt_pwl = encode_luma_packet(iface_buttons=LUMA_IFACE_POWER_LONG)
     assert struct.unpack("<IIIII", pkt_pwl)[4] == 4
+
+
+def _lz4_emit_len(out: bytearray, extra: int) -> None:
+    while extra >= 255:
+        out.append(255)
+        extra -= 255
+    out.append(extra)
+
+
+def lz4_compress_raw_ref(data: bytes) -> bytes:
+    """Minimal reference LZ4 raw block compressor for tests (handles literal runs + RLE matches)."""
+    n = len(data)
+    out = bytearray()
+    i = 0
+    while i < n:
+        # Check for repeated 1-byte run (offset=1 overlapping match)
+        j = i + 1
+        while j < n and data[j] == data[i]:
+            j += 1
+        run = j - i
+        if run >= 10 and j + 5 <= n:
+            # Emit 1 literal byte, then match (run-1) bytes at offset 1
+            ml = (run - 1) - 4
+            token = (1 << 4) | min(ml, 15)
+            out.append(token)
+            out.append(data[i])
+            out.extend((1, 0))
+            if ml >= 15:
+                _lz4_emit_len(out, ml - 15)
+            i = j
+        else:
+            lit_end = min(n, i + 300)
+            lit = data[i:lit_end]
+            # Wait for end-of-block literals cleanly
+            if lit_end == n:
+                ll = len(lit)
+                out.append(min(ll, 15) << 4)
+                if ll >= 15:
+                    _lz4_emit_len(out, ll - 15)
+                out.extend(lit)
+                i = lit_end
+            else:
+                # Copy literals with 0-match is not valid in LZ4; just emit a 4-byte match if possible
+                out.clear()
+                out.append(min(n, 15) << 4)
+                if n >= 15:
+                    _lz4_emit_len(out, n - 15)
+                out.extend(data)
+                break
+    return bytes(out)
+
+
+def test_lz4_decompress_and_delta() -> None:
+    # 1. Pure literals (length >= 270 to exercise >=255 extension loop)
+    lit_data = bytes((i * 37 + 13) & 0xFF for i in range(400))
+    lit_comp = lz4_compress_raw_ref(lit_data)
+    assert lz4_decompress_block(lit_comp, len(lit_data)) == lit_data
+
+    # 2. Overlapping RLE match + trailing 5+ literals
+    rle_data = b"\x00" * 5000 + b"\xAB\xCD\xEF\x12\x34\x56\x78\x90"
+    rle_comp = lz4_compress_raw_ref(rle_data)
+    assert len(rle_comp) < 64
+    assert lz4_decompress_block(rle_comp, len(rle_data)) == rle_data
+
+    # 3. Full 400x240 RGB565 keyframe + XOR delta reconstruction
+    frame0 = make_raw_rgb565(400, 240, {(0, 0): 0xF800, (100, 100): 0x07E0})
+    frame1 = make_raw_rgb565(400, 240, {(0, 0): 0xF800, (100, 100): 0x001F})
+    xor_buf = bytes(a ^ b for a, b in zip(frame0, frame1))
+    assert len(frame0) == TOP_BYTES
+    dec0 = lz4_decompress_block(lz4_compress_raw_ref(frame0), TOP_BYTES)
+    assert dec0 == frame0
+    dec_xor = lz4_decompress_block(lz4_compress_raw_ref(xor_buf), TOP_BYTES)
+    recon1 = bytes(a ^ b for a, b in zip(dec0, dec_xor))
+    assert recon1 == frame1
 
 
 def test_rgb565_decode_and_compose() -> None:
@@ -239,6 +316,84 @@ class MockO3dsServer:
                         conn.sendall(b"OK PROG\n")
                     elif cmd == "BOTTOM_MODE":
                         conn.sendall(f"OK BOTTOM {parts[1]}\n".encode("ascii"))
+                    elif cmd == "TITLE":
+                        conn.sendall(b"OK TITLE\n")
+                    elif cmd == "OUTFIT":
+                        conn.sendall(b"OK OUTFIT\n")
+                    elif cmd == "REC_START":
+                        fps = int(parts[1]) if len(parts) > 1 else 30
+                        mask = int(parts[2]) if len(parts) > 2 else 3
+                        conn.sendall(f"OK REC_START {fps} {mask}\n".encode("ascii"))
+                        rec_seq = 0
+                        prev_top = b""
+                        prev_bot = b""
+                        while not self.stop_ev.is_set():
+                            while b"\n" not in buf:
+                                more = conn.recv(4096)
+                                if not more:
+                                    close_conn = True
+                                    break
+                                buf += more
+                            if close_conn:
+                                break
+                            rl_b, buf = buf.split(b"\n", 1)
+                            rl = rl_b.decode("utf-8").strip()
+                            if not rl:
+                                continue
+                            self.commands.append(rl)
+                            rparts = rl.split()
+                            rc = rparts[0]
+                            if rc == "REC_END":
+                                conn.sendall(b"OK REC_END\n")
+                                break
+                            if rc == "PING":
+                                conn.sendall(b"OK PONG 1234 567\n")
+                                continue
+                            if rc in ("WARP", "TELEPORT", "SET_PROG", "BOTTOM_MODE", "TITLE", "OUTFIT"):
+                                prev_top = b""
+                                prev_bot = b""
+                                if rc == "WARP":
+                                    conn.sendall(f"OK WARP {rparts[1]}\n".encode("ascii"))
+                                elif rc == "BOTTOM_MODE":
+                                    conn.sendall(f"OK BOTTOM {rparts[1]}\n".encode("ascii"))
+                                else:
+                                    conn.sendall(f"OK {rc}\n".encode("ascii"))
+                                continue
+                            if rc == "STEP":
+                                cnt = int(rparts[1])
+                                for k in range(cnt):
+                                    cur_top = make_raw_rgb565(400, 240, {(0, 0): 0xF800 if (rec_seq % 2 == 0) else 0x07E0})
+                                    cur_bot = make_raw_rgb565(320, 240, {(0, 0): 0x001F})
+                                    flags = 0x03
+                                    if prev_top:
+                                        top_in = bytes(a ^ b for a, b in zip(cur_top, prev_top))
+                                        flags |= 0x08
+                                    else:
+                                        top_in = cur_top
+                                    if prev_bot:
+                                        bot_in = bytes(a ^ b for a, b in zip(cur_bot, prev_bot))
+                                        flags |= 0x10
+                                    else:
+                                        bot_in = cur_bot
+                                    top_c = lz4_compress_raw_ref(top_in)
+                                    bot_c = lz4_compress_raw_ref(bot_in)
+                                    if len(top_c) >= len(top_in):
+                                        top_c = cur_top
+                                        flags = (flags & ~0x08) | 0x20
+                                    if len(bot_c) >= len(bot_in):
+                                        bot_c = cur_bot
+                                        flags = (flags & ~0x10) | 0x40
+                                    prev_top = cur_top
+                                    prev_bot = cur_bot
+                                    sfx_mask = (1 << 5) if k == 0 else 0
+                                    hdr = struct.pack(
+                                        "<4sHHIIBBhHHIIII",
+                                        b"P3VF", 1, flags, 100 + rec_seq, rec_seq,
+                                        0, 2, 10, 0, 598, sfx_mask,
+                                        len(top_c), len(bot_c), 0,
+                                    )
+                                    conn.sendall(hdr + top_c + bot_c)
+                                    rec_seq += 1
                     elif cmd == "FLUSH":
                         conn.sendall(b"OK FLUSH\n")
                     elif cmd == "QUIT":
@@ -271,6 +426,21 @@ def test_mock_remote_client_and_stream() -> None:
             cli.teleport(-12.5, 25.5, -145.0, 1.57)
             cli.set_prog(0x05, 8, 8, 0x1)
             cli.bottom_mode(2)
+            cli.return_title()
+            cli.set_outfit(4, True)
+            assert cli.rec_start(30, 3) == (30, 3)
+            rec_frames = cli.rec_step(3, buttons=BTN_BITS["Y"])
+            assert len(rec_frames) == 3
+            assert rec_frames[0]["top"].getpixel((0, 0)) == (255, 0, 0)
+            assert rec_frames[1]["top"].getpixel((0, 0)) == (0, 255, 0)
+            assert rec_frames[2]["top"].getpixel((0, 0)) == (255, 0, 0)
+            assert rec_frames[0]["bot"].getpixel((0, 0)) == (0, 0, 255)
+            assert rec_frames[0]["sfxMask"] == (1 << 5)
+            assert rec_frames[1]["sfxMask"] == 0
+            cli.warp("2")
+            rec_frames2 = cli.rec_step(1)
+            assert len(rec_frames2) == 1
+            cli.rec_end()
             cli.flush()
             cli.quit()
 
@@ -345,6 +515,8 @@ def test_deploy_cia_fbi_mock() -> None:
 def main() -> int:
     test_luma_packets()
     print("[PASS] test_luma_packets")
+    test_lz4_decompress_and_delta()
+    print("[PASS] test_lz4_decompress_and_delta")
     test_rgb565_decode_and_compose()
     print("[PASS] test_rgb565_decode_and_compose")
     test_mock_remote_client_and_stream()

@@ -21,6 +21,7 @@ import tty
 from pathlib import Path
 from typing import Any, Callable
 
+import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -206,6 +207,58 @@ def decode_rgb565_framebuffer(raw: bytes, landscape_width: int) -> Image.Image:
     )
 
 
+def lz4_decompress_block(src: bytes, expected_len: int) -> bytes:
+    """Decompress a standard LZ4 raw block (no frame header) into exactly expected_len bytes."""
+    out = bytearray(expected_len)
+    sp = 0
+    dp = 0
+    n = len(src)
+    while sp < n:
+        token = src[sp]
+        sp += 1
+        lit_len = token >> 4
+        if lit_len == 15:
+            while sp < n:
+                b = src[sp]
+                sp += 1
+                lit_len += b
+                if b != 255:
+                    break
+        if sp + lit_len > n or dp + lit_len > expected_len:
+            raise ValueError(f"LZ4 literal overflow (sp={sp} lit={lit_len} n={n} dp={dp} exp={expected_len})")
+        out[dp : dp + lit_len] = src[sp : sp + lit_len]
+        sp += lit_len
+        dp += lit_len
+        if sp >= n:
+            break
+        if sp + 2 > n:
+            raise ValueError("LZ4 truncated match offset")
+        offset = src[sp] | (src[sp + 1] << 8)
+        sp += 2
+        if offset == 0 or offset > dp:
+            raise ValueError(f"LZ4 invalid match offset={offset} at dp={dp}")
+        match_len = (token & 0x0F) + 4
+        if (token & 0x0F) == 15:
+            while sp < n:
+                b = src[sp]
+                sp += 1
+                match_len += b
+                if b != 255:
+                    break
+        if dp + match_len > expected_len:
+            raise ValueError(f"LZ4 match overflow (dp={dp} match={match_len} exp={expected_len})")
+        if offset >= match_len:
+            out[dp : dp + match_len] = out[dp - offset : dp - offset + match_len]
+        else:
+            # Overlapping RLE-style copy
+            for i in range(match_len):
+                out[dp + i] = out[dp - offset + i]
+        dp += match_len
+    if dp != expected_len:
+        raise ValueError(f"LZ4 output length mismatch: got {dp}, expected {expected_len}")
+    return bytes(out)
+
+
 def compose_3ds_screenshot(
     top_left: Image.Image | None,
     bottom: Image.Image | None,
@@ -245,6 +298,9 @@ class O3dsRemoteClient:
         self.timeout = timeout
         self.sock: socket.socket | None = None
         self._rx = bytearray()
+        self._rec_prev_top: np.ndarray | None = None
+        self._rec_prev_bot: np.ndarray | None = None
+        self._rec_prev_topr: np.ndarray | None = None
 
     def connect(self) -> "O3dsRemoteClient":
         s = socket.create_connection((self.host, self.port), timeout=self.timeout)
@@ -372,11 +428,13 @@ class O3dsRemoteClient:
     def warp(self, zone: str | int, start_tag: str = "") -> int:
         cmd = f"WARP {zone}" + (f" {start_tag}" if start_tag else "")
         resp = self._send_cmd(cmd)
+        self._reset_rec_prev()
         return int(resp.split()[2])
 
     def teleport(self, x: float, y: float, z: float, yaw: float | None = None) -> None:
         cmd = f"TELEPORT {x:.3f} {y:.3f} {z:.3f}" + (f" {yaw:.4f}" if yaw is not None else "")
         self._send_cmd(cmd)
+        self._reset_rec_prev()
 
     def set_prog(
         self,
@@ -393,9 +451,169 @@ class O3dsRemoteClient:
                 if outfits_mask is not None:
                     cmd += f" {outfits_mask:X}"
         self._send_cmd(cmd)
+        self._reset_rec_prev()
 
     def bottom_mode(self, mode: int) -> None:
         self._send_cmd(f"BOTTOM_MODE {mode}")
+        self._reset_rec_prev()
+
+    def return_title(self) -> None:
+        self._send_cmd("TITLE")
+        self._reset_rec_prev()
+
+    def set_outfit(self, outfit_idx: int, pants: bool = False) -> None:
+        self._send_cmd(f"OUTFIT {int(outfit_idx)} {1 if pants else 0}")
+        self._reset_rec_prev()
+
+    def _reset_rec_prev(self) -> None:
+        self._rec_prev_top = None
+        self._rec_prev_bot = None
+        self._rec_prev_topr = None
+
+    def _decode_rec_plane(
+        self,
+        comp: bytes,
+        expected_len: int,
+        landscape_width: int,
+        is_delta: bool,
+        is_raw: bool,
+        prev_arr: np.ndarray | None,
+    ) -> tuple[Image.Image, np.ndarray]:
+        if is_raw:
+            if len(comp) != expected_len:
+                raise RuntimeError(f"REC raw plane length mismatch: {len(comp)} != {expected_len}")
+            buf = np.frombuffer(comp, dtype=np.uint8).copy()
+        else:
+            dec = lz4_decompress_block(comp, expected_len)
+            arr = np.frombuffer(dec, dtype=np.uint8)
+            if is_delta:
+                if prev_arr is None:
+                    raise RuntimeError("REC delta frame received without reference keyframe")
+                buf = np.bitwise_xor(arr, prev_arr)
+            else:
+                buf = arr.copy()
+        img = decode_rgb565_framebuffer(buf.tobytes(), landscape_width)
+        return img, buf
+
+    def rec_start(self, fps: int = 30, mask: int = 3) -> tuple[int, int]:
+        resp = self._send_cmd(f"REC_START {int(fps)} {int(mask)}")
+        parts = resp.split()
+        if len(parts) < 4 or parts[1] != "REC_START":
+            raise RuntimeError(f"Unexpected REC_START response: {resp}")
+        self._reset_rec_prev()
+        # Flush any stale REC_START carryover line buffered by older firmware builds,
+        # synchronizing cleanly on OK PONG (works on both current and fixed builds).
+        assert self.sock is not None
+        self.sock.sendall(b"\nPING\n")
+        for _ in range(4):
+            ln = self._readline()
+            if ln.startswith("OK PONG"):
+                break
+            if ln == "ERR UNKNOWN_CMD":
+                continue
+            raise RuntimeError(f"Unexpected REC_START sync reply: {ln}")
+        else:
+            raise RuntimeError("Timed out waiting for OK PONG after REC_START")
+        return int(parts[2]), int(parts[3])
+
+    def rec_step(
+        self,
+        count: int,
+        buttons: int = 0,
+        cpad_x: float = 0.0,
+        cpad_y: float = 0.0,
+        touch: tuple[int, int] | None = None,
+        mask: int | None = None,
+        keyframe: bool = False,
+    ) -> list[dict[str, Any]]:
+        assert self.sock is not None
+        cx = max(-156, min(156, int(round(cpad_x * 156))))
+        cy = max(-156, min(156, int(round(cpad_y * 156))))
+        touching = 1 if touch is not None else 0
+        tx = max(0, min(319, int(touch[0]))) if touch is not None else 0
+        ty = max(0, min(239, int(touch[1]))) if touch is not None else 0
+        ov = -1 if mask is None else int(mask)
+        kf = 1 if keyframe else 0
+        cmd = f"STEP {int(count)} {buttons & 0x0FFF:X} {cx} {cy} {touching} {tx} {ty} {ov} {kf}\n"
+        self.sock.sendall(cmd.encode("ascii"))
+
+        frames: list[dict[str, Any]] = []
+        for _ in range(int(count)):
+            hdr = self._readexact(40)
+            if hdr[:4] != b"P3VF":
+                raise RuntimeError(f"Invalid P3VF frame magic: {hdr[:4]!r}")
+            (
+                _magic,
+                ver,
+                flags,
+                frame_idx,
+                seq,
+                zone_idx,
+                app_state,
+                room_id,
+                slider_x100,
+                fps_x10,
+                sfx_mask,
+                top_sz,
+                bot_sz,
+                topr_sz,
+            ) = struct.unpack("<4sHHIIBBhHHIIII", hdr)
+            top_img = None
+            bot_img = None
+            topr_img = None
+            if top_sz > 0:
+                raw = self._readexact(top_sz)
+                top_img, self._rec_prev_top = self._decode_rec_plane(
+                    raw,
+                    TOP_BYTES,
+                    400,
+                    bool(flags & 0x08),
+                    bool(flags & 0x20),
+                    self._rec_prev_top,
+                )
+            if bot_sz > 0:
+                raw = self._readexact(bot_sz)
+                bot_img, self._rec_prev_bot = self._decode_rec_plane(
+                    raw,
+                    BOT_BYTES,
+                    320,
+                    bool(flags & 0x10),
+                    bool(flags & 0x40),
+                    self._rec_prev_bot,
+                )
+            if topr_sz > 0:
+                raw = self._readexact(topr_sz)
+                topr_img, self._rec_prev_topr = self._decode_rec_plane(
+                    raw,
+                    TOP_BYTES,
+                    400,
+                    False,
+                    bool(flags & 0x80),
+                    self._rec_prev_topr,
+                )
+            frames.append({
+                "ver": ver,
+                "flags": flags,
+                "frame": frame_idx,
+                "seq": seq,
+                "zoneIdx": zone_idx,
+                "appState": app_state,
+                "roomId": room_id,
+                "slider3d": slider_x100 / 100.0,
+                "fps": fps_x10 / 10.0,
+                "sfxMask": sfx_mask,
+                "compBytes": 40 + top_sz + bot_sz + topr_sz,
+                "top": top_img,
+                "bot": bot_img,
+                "top_right": topr_img,
+            })
+        return frames
+
+    def rec_end(self) -> None:
+        resp = self._send_cmd("REC_END")
+        if not resp.startswith("OK REC_END"):
+            raise RuntimeError(f"Unexpected REC_END response: {resp}")
+        self._reset_rec_prev()
 
     def flush(self) -> None:
         self._send_cmd("FLUSH")
@@ -716,7 +934,7 @@ def deploy_cia_fbi(host: str, cia_path: Path, fbi_port: int = FBI_PORT, http_por
         with socket.create_connection((host, fbi_port), timeout=10.0) as s:
             s.sendall(struct.pack(">I", len(url)) + url)
             # Wait for FBI to finish downloading (it closes or sends status byte when done)
-            s.settimeout(1200.0)
+            s.settimeout(3600.0)
             while True:
                 data = s.recv(1024)
                 if not data:
