@@ -1,0 +1,112 @@
+; PICA200 hardware-skinned vertex shader (max 20 bones * 3 float4 rows = 60 regs)
+
+.fvec projection[4]
+.fvec view[4]
+.fvec lightDir
+.fvec ambientColor
+.fvec diffuseColor
+.fvec bones[60]
+
+.constf myconst(0.0, 1.0, 0.00392156862745, 0.0001) ; z = 1/255, w = eps
+.constf nrmconst(0.00787401574803, 0.0, 0.0, 0.0)     ; x = 1/127
+
+.out outpos position
+.out outclr color
+.out outtc0 texcoord0
+
+.alias inpos v0
+.alias innrm v1
+.alias intex v2
+.alias inidx v3
+.alias inwgt v4
+
+.proc main
+	mov r0.xyz, inpos
+	mov r0.w, myconst.y
+	mul r7, myconst.zzzz, inwgt
+	mul r8.xyz, nrmconst.xxxx, innrm.xyz
+
+	; Influence 0
+	mova a0.x, inidx.x
+	dp4 r1.x, bones[a0.x + 0], r0
+	dp4 r1.y, bones[a0.x + 1], r0
+	dp4 r1.z, bones[a0.x + 2], r0
+	mul r5.xyz, r1.xyz, r7.xxxx
+	dp3 r3.x, bones[a0.x + 0], r8
+	dp3 r3.y, bones[a0.x + 1], r8
+	dp3 r3.z, bones[a0.x + 2], r8
+	mul r6.xyz, r3.xyz, r7.xxxx
+
+	; Influence 1
+	mova a0.x, inidx.y
+	dp4 r1.x, bones[a0.x + 0], r0
+	dp4 r1.y, bones[a0.x + 1], r0
+	dp4 r1.z, bones[a0.x + 2], r0
+	mul r2.xyz, r1.xyz, r7.yyyy
+	add r5.xyz, r5.xyz, r2.xyz
+	dp3 r3.x, bones[a0.x + 0], r8
+	dp3 r3.y, bones[a0.x + 1], r8
+	dp3 r3.z, bones[a0.x + 2], r8
+	mul r3.xyz, r3.xyz, r7.yyyy
+	add r6.xyz, r6.xyz, r3.xyz
+
+	; Influence 2
+	mova a0.x, inidx.z
+	dp4 r1.x, bones[a0.x + 0], r0
+	dp4 r1.y, bones[a0.x + 1], r0
+	dp4 r1.z, bones[a0.x + 2], r0
+	mul r2.xyz, r1.xyz, r7.zzzz
+	add r5.xyz, r5.xyz, r2.xyz
+	dp3 r3.x, bones[a0.x + 0], r8
+	dp3 r3.y, bones[a0.x + 1], r8
+	dp3 r3.z, bones[a0.x + 2], r8
+	mul r3.xyz, r3.xyz, r7.zzzz
+	add r6.xyz, r6.xyz, r3.xyz
+
+	; Influence 3
+	mova a0.x, inidx.w
+	dp4 r1.x, bones[a0.x + 0], r0
+	dp4 r1.y, bones[a0.x + 1], r0
+	dp4 r1.z, bones[a0.x + 2], r0
+	mul r2.xyz, r1.xyz, r7.wwww
+	add r5.xyz, r5.xyz, r2.xyz
+	dp3 r3.x, bones[a0.x + 0], r8
+	dp3 r3.y, bones[a0.x + 1], r8
+	dp3 r3.z, bones[a0.x + 2], r8
+	mul r3.xyz, r3.xyz, r7.wwww
+	add r6.xyz, r6.xyz, r3.xyz
+
+	mov r5.w, myconst.y
+
+	; World -> View -> Clip
+	dp4 r1.x, view[0], r5
+	dp4 r1.y, view[1], r5
+	dp4 r1.z, view[2], r5
+	dp4 r1.w, view[3], r5
+
+	dp4 outpos.x, projection[0], r1
+	dp4 outpos.y, projection[1], r1
+	dp4 outpos.z, projection[2], r1
+	dp4 outpos.w, projection[3], r1
+
+	; Transform normal to view space & normalize (with epsilon guard)
+	dp3 r2.x, view[0], r6
+	dp3 r2.y, view[1], r6
+	dp3 r2.z, view[2], r6
+	dp3 r2.w, r2, r2
+	add r2.w, myconst.w, r2.w
+	rsq r2.w, r2.w
+	mul r2.xyz, r2.xyz, r2.wwww
+
+	; Lambertian + ambient lighting
+	dp3 r3.x, lightDir, r2
+	max r3.x, myconst.x, r3.x
+	mul r4, diffuseColor, r3.xxxx
+	add r4, ambientColor, r4
+	max r4.xyz, myconst.xxxx, r4.xyz
+	min outclr.xyz, myconst.yyyy, r4.xyz
+	mov outclr.w, myconst.y
+
+	mov outtc0, intex
+	end
+.end

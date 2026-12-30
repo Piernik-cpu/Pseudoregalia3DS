@@ -1,0 +1,60 @@
+; PICA200 static vertex shader for Pseudoregalia 3DS (Milestone 1)
+
+.fvec projection[4]
+.fvec modelView[4]
+.fvec lightDir
+.fvec ambientColor
+.fvec diffuseColor
+
+.constf myconst(0.0, 1.0, 0.0, 1.0)
+
+.out outpos position
+.out outclr color
+.out outtc0 texcoord0
+
+.alias inpos v0
+.alias innrm v1
+.alias inclr v2
+
+.proc main
+	; Force w = 1.0 for position
+	mov r0.xyz, inpos
+	mov r0.w, myconst.y
+
+	; Transform position to view space: r1 = modelView * inpos
+	dp4 r1.x, modelView[0], r0
+	dp4 r1.y, modelView[1], r0
+	dp4 r1.z, modelView[2], r0
+	dp4 r1.w, modelView[3], r0
+
+	; Transform to clip space: outpos = projection * r1
+	dp4 outpos.x, projection[0], r1
+	dp4 outpos.y, projection[1], r1
+	dp4 outpos.z, projection[2], r1
+	dp4 outpos.w, projection[3], r1
+
+	; Transform normal to view space (upper 3x3 of modelView)
+	dp3 r2.x, modelView[0], innrm
+	dp3 r2.y, modelView[1], innrm
+	dp3 r2.z, modelView[2], innrm
+
+	; Normalize view-space normal
+	dp3 r2.w, r2, r2
+	rsq r2.w, r2.w
+	mul r2.xyz, r2.xyz, r2.w
+
+	; Lambertian diffuse: ndotl = max(dot(N, lightDir), 0.0)
+	dp3 r3.x, lightDir, r2
+	max r3.x, myconst.x, r3.x
+
+	; light = ambientColor + diffuseColor * ndotl
+	mul r4, diffuseColor, r3.x
+	add r4, ambientColor, r4
+
+	; Multiply by vertex color and clamp to [0, 1]
+	mul r4, r4, inclr
+	min outclr, myconst.yyyy, r4
+
+	mov outtc0, myconst.xx
+	end
+.end

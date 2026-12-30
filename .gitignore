@@ -1,0 +1,49 @@
+# Build outputs & compiled binaries
+build/
+dist/
+tools/bin/
+*.cia
+*.3dsx
+*.elf
+*.map
+*.smdh
+*.o
+*.d
+*.shbin
+
+# Copyrighted / extracted game files & derived data
+extracted/
+docs/extracted_logic/
+Reference/
+*.pak
+*.uasset
+*.uexp
+*.ubulk
+*.umap
+*.ufont
+*.p3z
+*.p3sk
+*.p3an
+*.p3sm
+*.p3adpcm
+*.p3mp
+*.t3x
+*.bcstm
+*.wav
+*.pcm
+*.ueba
+
+# Local hardware logs, test recordings, saves & internal prompts
+logs/
+Original_o3DS_Test_Runs/
+PROMPT*.md
+*.ctm
+*.sav
+*.sav.tmp
+*.log
+*.csv
+
+# Python / OS / editor artifacts
+__pycache__/
+*.pyc
+.DS_Store
