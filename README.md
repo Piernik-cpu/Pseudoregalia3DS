@@ -2,10 +2,28 @@
 
 This is an entirely vibecoded (unfortunately) project aiming to port the Steam version of *Pseudoregalia* to the Nintendo 3DS. I think the game suits the system, so I started using [Google Antigravity](https://antigravity.google) for fun to see if the game would've worked on the 3DS.
 
-> **Notice — No Game Files Included / Early Work-in-Progress**
-> This repository contains **only** clean-room engine source code and offline asset-conversion tools. **No copyrighted game files, textures, models, maps, dialogue, notes, or audio from *Pseudoregalia* are included or distributed here.** To build and play, you must supply your own legally owned Steam copy of *Pseudoregalia* by [rittzler](https://rittz.itch.io/).
+> **Notice — No Game Files Included / Early Alpha (WIP)**
+> This repository and its GitHub Releases contain **only** clean-room engine source code, zero-copyright executables (`.cia` / `.3dsx`), and offline asset-conversion tools. **No copyrighted game files, textures, models, maps, dialogue, notes, or audio from *Pseudoregalia* are included or distributed.** To play, you must supply your own legally owned Steam copy of *Pseudoregalia* by [rittzler](https://rittz.itch.io/).
 >
-> This is an **unofficial, early work-in-progress port** — not a definitive release. Expect differences from the PC original, bugs, and possible save-format changes in future updates.
+> This is an **unofficial, early alpha work-in-progress port** — not a definitive release. Expect differences from the PC original, bugs, and possible save-format changes in future updates.
+
+---
+
+## Quick Install (Early Alpha Pre-Release — No Compiler Needed!)
+
+Prebuilt zero-copyright binaries are published on the [**v0.1.0-alpha.1 Pre-Release**](https://github.com/Piernik-cpu/Pseudoregalia3DS/releases/tag/v0.1.0-alpha.1) page:
+
+1. **Install the clean `~0.6 MB` app on your 3DS** (zero copyrighted game files inside — RomFS contains only `version.txt`):
+   - **FBI QR Code:** Open **FBI → Remote Install → Scan QR Code** and scan `Pseudoregalia3DS_FBI_QR.png` from the release page, **or**
+   - Download `Pseudoregalia3DS.cia` (install with [FBI](https://github.com/Steveice10/FBI)) or `Pseudoregalia3DS.3dsx` (copy to `sdmc:/3ds/Pseudoregalia3DS/`).
+2. **Build your external SD asset pack on PC** (zero devkitPro, Docker, FFmpeg, or Python required):
+   - **Windows x64:** Download & extract `Pseudoregalia3DS-AssetBuilder-win64.zip`, then double-click `BUILD_ASSETS.bat` (auto-detects Steam) or drag-and-drop your `pseudoregalia-Windows.pak` / `Pseudoregalia` folder onto it.
+   - **Linux x64:** Download & extract `Pseudoregalia3DS-AssetBuilder-linux-x64.tar.gz`, then run `./build_assets.sh` (or pass `--pak /path/to/pseudoregalia-Windows.pak`).
+   - *Note:* The Windows Asset Builder is verified via CI `--self-test` on `windows-latest`; feedback from physical Windows PCs is welcome!
+3. **Copy assets to your 3DS SD card:**
+   - Copy the generated `output/3ds/Pseudoregalia3DS/assets` folder to `sdmc:/3ds/Pseudoregalia3DS/assets/` (existing `*.sav` files are never touched). *(Tip: copying the ~116 MB `assets` folder via a PC SD card reader takes ~5 seconds, vs ~25–30 minutes over Old 3DS Wi-Fi FTP.)*
+   - Ensure DSP firmware is dumped at `sdmc:/3ds/dspfirm.cdc` (**Luma3DS:** `L + D-Pad Down + SELECT` → *Miscellaneous options...* → *Dump DSP firmware*).
+   - If you launch the app before copying assets, the built-in **Setup Required** screen tells you exactly what is missing/outdated and lets you press **`[A] Rescan SD Card`** live!
 
 ---
 
@@ -13,19 +31,21 @@ This is an entirely vibecoded (unfortunately) project aiming to port the Steam v
 
 ### What Works
 - **Target Hardware:** Native C++17 / PICA200 (`citro3d` / `citro2d`) engine targeting the **Old Nintendo 3DS / Old 3DS XL / Old 2DS** (64 MB mode, 268 MHz ARM11).
-- **Performance:** In automated real-hardware sweeps on an Old 3DS XL (Luma3DS), all 9 zones ran at **30–60 FPS** (`p95 frame time <= 29.1 ms`) even with full dual-eye **Stereoscopic 3D** enabled (see [docs/o3ds_hw_test_report.md](docs/o3ds_hw_test_report.md) and [docs/verification_report.md](docs/verification_report.md)).
+- **Performance:** In automated real-hardware sweeps on an Old 3DS XL (Luma3DS) running from external SDMC assets, all 9 zones ran at **30–60 FPS** (`p95 frame time <= 28.3 ms`, zero frames `>= 33.3 ms` over 31,974 frames) even with full dual-eye **Stereoscopic 3D** enabled (see [docs/o3ds_hw_test_report.md](docs/o3ds_hw_test_report.md) and [docs/verification_report.md](docs/verification_report.md)).
 - **World & Progression:** All 9 zones (*Dilapidated Dungeon*, *Castle Sansa*, *Empty Bailey*, *Listless Library*, *The Underbelly*, *Twilight Theatre*, *Tower Remains*, *Sansa Keep*, and *The Great Door*), both bosses (*Strong Eyes* and *The Princess*), 8 regular enemy archetypes, Goatling NPCs, 18 upgrades, 12 unlockable outfits (+ *"Give Sybil Pants"* toggle), 5 Major Keys, Small Keys, Time Trials, 78 lore notes, Ending, and Credits.
 - **Movement & Combat:** Core platforming and tech (*Slide*, *Solar Wind* long-jump, *Sunsetter* plunge & high flip, *Sun Greaves* multi wall-kick, *Cling Gem* wall-ride, ledge grab, pole climbing, *Dream Breaker* 3-hit combo, *Strikebreak*, *Soul Cutter*, *Focus Heal*, Lock-On, and First-Person view).
 - **Audio:** 11 BGM tracks and 75 SFX cues converted to 4-bit Nintendo DSP-ADPCM (`.p3adpcm`) via `ndsp`.
+- **External SD Assets & Native Setup Screen:** Loads converted game assets from `sdmc:/3ds/Pseudoregalia3DS/assets/` with `manifest.bin` (`P3AM v1` CRC32 & version check). If assets are missing, incomplete, or outdated, boots into a clean-room dual-screen **Setup Required** screen using the 3DS built-in system font (`[A] Rescan SD`, DSP firmware check, `[START/B] Exit`).
+- **Clean-Room 3D HOME Menu Banner:** Original procedural animated 3D crystal & archway banner (`pycgfx`, rigid node TRS only), original 48×48 SMDH icon, and original synthesized 2.8s jingle — zero Steam assets.
+- **Standalone PC Asset Builder:** Drag-and-drop Windows x64 (`.zip`) and Linux x64 (`.tar.gz`) PyInstaller bundles with built-in C++17 `t3x_enc` (replacing `tex3ds`) and pure-NumPy polyphase audio resampling (replacing `ffmpeg`).
 - **Dual-Screen UI & Options:** Bottom-screen **Full Map** (touch pan/zoom/recenter), **Split Map + Touch Camera**, and **Diagnostics**; 3 save slots; adjustable 3D depth, BGM/SFX volume, camera sensitivity, Invert Y, Crisp (`NEAREST`) vs Linear textures, optional Retro 15 Hz animation stepping, Map Reveal Assist, and 3 control presets.
 
-### Known Limitations (Not a Definitive Release)
+### Known Limitations (Early Alpha — Not a Definitive Release)
 - **Limited manual playthrough testing:** Only the first zone (*Dilapidated Dungeon*) has been manually playtested on hardware so far; later zones have only gone through automated sweeps.
 - **New 3DS untested / unoptimized:** Not yet tested on New 3DS / New 2DS XL hardware, and New 3DS-specific features (C-Stick, `ZL`/`ZR`, 804 MHz CPU clock, L2 cache) are not implemented yet.
-- **Source build required (no prebuilt `.cia`/`.3dsx` downloads):** Converted assets are packed into RomFS at build time, so you must compile your own `.3dsx` / `.cia` from your Steam copy.
+- **Windows Asset Builder field testing:** The Windows x64 Asset Builder passes automated CI `--self-test` checks on `windows-latest`, but has not yet been manually tested on a physical Windows PC.
 - **PC parity:** Because this is a clean-room PICA200 reimplementation rather than Unreal Engine 5, some visual effects, lighting, AI details, and physics edge cases differ from the PC version.
-- **Build environment:** The offline asset pipeline is currently tested on Linux (`x86_64`); macOS/Windows users may need WSL2 or a Linux container.
-- **Save compatibility:** Save data format (`v2`) may change in future WIP updates.
+- **Save compatibility:** Save data format (`v2`) may change in future alpha updates.
 
 ---
 
@@ -64,13 +84,13 @@ Three presets are available under **Pause → Options → Control Preset** (`Sta
    - **Podman** or **Docker** (automatically pulls `docker.io/devkitpro/devkitarm:latest`), **or**
    - Native **[devkitPro](https://devkitpro.org/)** with the `3ds-dev` group installed (`devkitARM`, `libctru`, `citro3d`, `citro2d`, `picasso`, `tex3ds`, `3dsxtool`).
 3. **Host Tools (Linux `x86_64`):**
-   - `python3` with [NumPy](https://numpy.org/) and [Pillow](https://python-pillow.org/) (`pip install -r requirements.txt`)
-   - `gcc`, `g++`, `make`, `git`, [FFmpeg](https://ffmpeg.org/)
+   - `python3` with [NumPy](https://numpy.org/), [Pillow](https://python-pillow.org/), and [`gltflib`](https://pypi.org/project/gltflib/) (`pip install -r requirements.txt gltflib` for the clean-room 3D banner)
+   - `gcc`, `g++`, `make`, `git` (no `ffmpeg` required — `convert_audio.py` uses pure-NumPy polyphase resampling)
    - [`vgmstream-cli`](https://github.com/vgmstream/vgmstream) (for decoding UE5 BinkAudio 2.0 / UEBA streams) in `PATH` or `tools/bin/`
    - [`bannertool`](https://github.com/Epicpkmn11/bannertool) (for SMDH icon & Home Menu banner) in `PATH` or `tools/bin/`
    - [`makerom` and `ctrtool`](https://github.com/3DSGuy/Project_CTR) (required only for building/verifying `.cia`; optional for `.3dsx`)
 
-> *Note:* [`ooz`](https://github.com/powzix/ooz) (Oodle Kraken decompressor) and `dspadpcm_enc` (clean-room 4-bit DSP-ADPCM encoder) are compiled automatically during the build.
+> *Note:* [`ooz`](https://github.com/powzix/ooz) (Oodle Kraken decompressor), `t3x_enc` (clean-room Tex3DS encoder), and `dspadpcm_enc` (clean-room 4-bit DSP-ADPCM encoder) are compiled automatically during the build. `make banner` clones pinned [`pycgfx`](https://github.com/skyfloogle/pycgfx) and generates zero-copyright banner/icon/jingle assets.
 
 ### Build Steps
 
@@ -96,12 +116,18 @@ Three presets are available under **Pause → Options → Control Preset** (`Sta
    ```bash
    make assets
    ```
-   This converts world geometry (with 12-bin SAH collision BVHs), skeletal meshes & animations, props, textures (`tex3ds`), minimaps, UI/fonts, lore notes, dialogue, BGM/SFX (`.p3adpcm`), and the 3DS icon/banner into `build/romfs/`.
+   This converts world geometry (with 12-bin SAH collision BVHs), skeletal meshes & animations, props, textures (`t3x_enc`), minimaps, UI/fonts, lore notes, dialogue, BGM/SFX (`.p3adpcm`), and `manifest.bin` into `build/romfs/`. Copy `build/romfs/` (excluding `version.txt`) to `sdmc:/3ds/Pseudoregalia3DS/assets/` — or pass `EMBED_ROMFS=1` below to bundle them into RomFS for local dev testing.
 
 5. **Compile the 3DS executable:**
    ```bash
-   # Build both .cia (dist/Pseudoregalia3DS.cia) and .3dsx (build/Pseudoregalia3DS.3dsx)
+   # Generate clean-room 3D banner, icon & jingle (zero Steam files)
+   make banner
+
+   # Build clean zero-copyright .cia & .3dsx (RomFS contains ONLY version.txt)
    make cia
+
+   # Optional developer build with assets embedded in RomFS:
+   make cia EMBED_ROMFS=1
 
    # Or build .3dsx only (does not require makerom):
    make 3dsx
@@ -164,7 +190,7 @@ Feel free to open an issue for bugs, compatibility reports (especially on New 3D
 ### Tools, Libraries & Ecosystem
 - **AI Development:** Built with [Google Antigravity](https://antigravity.google) (powered by Google Gemini).
 - **3DS Toolchain & Libraries:** [devkitPro](https://devkitpro.org/) — [`libctru`](https://github.com/devkitPro/libctru), [`citro3d`](https://github.com/devkitPro/citro3d), [`citro2d`](https://github.com/devkitPro/citro2d), [`picasso`](https://github.com/devkitPro/picasso), [`tex3ds`](https://github.com/devkitPro/tex3ds), [`3dstools`](https://github.com/devkitPro/3dstools) (`3dsxtool`), and [`general-tools`](https://github.com/devkitPro/general-tools) (`bin2s`).
-- **Asset Conversion & Packaging Tools:** [`vgmstream`](https://github.com/vgmstream/vgmstream), [`ooz`](https://github.com/powzix/ooz), [FFmpeg](https://ffmpeg.org/), [`bannertool`](https://github.com/Epicpkmn11/bannertool), [`Project_CTR`](https://github.com/3DSGuy/Project_CTR) (`makerom` & `ctrtool`), [NumPy](https://numpy.org/), and [Pillow](https://python-pillow.org/).
+- **Asset Conversion, Banner & Packaging Tools:** [`pycgfx`](https://github.com/skyfloogle/pycgfx), [`gltflib`](https://pypi.org/project/gltflib/), [`vgmstream`](https://github.com/vgmstream/vgmstream), [`ooz`](https://github.com/powzix/ooz), [`bannertool`](https://github.com/Epicpkmn11/bannertool), [`Project_CTR`](https://github.com/3DSGuy/Project_CTR) (`makerom` & `ctrtool`), [NumPy](https://numpy.org/), [Pillow](https://python-pillow.org/), and [PyInstaller](https://pyinstaller.org/).
 - **3DS Homebrew & Testing Ecosystem:** [Luma3DS](https://github.com/LumaTeam/Luma3DS), [FBI](https://github.com/Steveice10/FBI), [DSP1](https://github.com/zoogie/DSP1), and [Azahar](https://github.com/azahar-emu/azahar).
 
 ---

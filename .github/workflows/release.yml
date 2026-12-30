@@ -1,0 +1,241 @@
+name: Build & Verify Alpha Release Artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+env:
+  OOZ_COMMIT: 05038060aa68f9187ae9923b2388ca8db40e58d1
+  VGMSTREAM_TAG: r2168
+  BANNERTOOL_TAG: v1.2.2
+  MAKEROM_TAG: makerom-v0.19.0
+  CTRTOOL_TAG: ctrtool-v1.3.0
+
+jobs:
+  build-3ds:
+    name: Build clean 3DS CIA & 3DSX
+    runs-on: ubuntu-latest
+    env:
+      DKP_RUNTIME: docker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host fonts & utilities
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-crosextra-caladea fonts-liberation unzip curl
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies for clean-room 3D banner
+        run: python -m pip install --upgrade pip gltflib Pillow numpy
+
+      - name: Download pinned bannertool, makerom, and ctrtool
+        run: |
+          set -euo pipefail
+          mkdir -p tools/bin build/ci_tools
+
+          curl -fsSL -o build/ci_tools/bannertool.zip \
+            "https://github.com/Epicpkmn11/bannertool/releases/download/${BANNERTOOL_TAG}/bannertool.zip"
+          unzip -q -o build/ci_tools/bannertool.zip -d build/ci_tools/bannertool
+          BT_BIN="$(find build/ci_tools/bannertool -type f -name bannertool | grep -i linux | head -n 1 || true)"
+          if [ -z "${BT_BIN}" ]; then
+            BT_BIN="$(find build/ci_tools/bannertool -type f -name bannertool | head -n 1)"
+          fi
+          cp "${BT_BIN}" tools/bin/bannertool
+          chmod +x tools/bin/bannertool
+
+          curl -fsSL -o build/ci_tools/makerom.zip \
+            "https://github.com/3DSGuy/Project_CTR/releases/download/${MAKEROM_TAG}/${MAKEROM_TAG}-ubuntu_x86_64.zip"
+          unzip -q -o build/ci_tools/makerom.zip -d build/ci_tools/makerom
+          MR_BIN="$(find build/ci_tools/makerom -type f -name makerom | head -n 1)"
+          cp "${MR_BIN}" tools/bin/makerom
+          chmod +x tools/bin/makerom
+
+          curl -fsSL -o build/ci_tools/ctrtool.zip \
+            "https://github.com/3DSGuy/Project_CTR/releases/download/${CTRTOOL_TAG}/${CTRTOOL_TAG}-ubuntu_x86_64.zip"
+          unzip -q -o build/ci_tools/ctrtool.zip -d build/ci_tools/ctrtool
+          CT_BIN="$(find build/ci_tools/ctrtool -type f -name ctrtool | head -n 1)"
+          cp "${CT_BIN}" tools/bin/ctrtool
+          chmod +x tools/bin/ctrtool
+
+          tools/bin/bannertool 2>&1 | head -n 2 || true
+          tools/bin/makerom -help 2>&1 | head -n 2 || true
+          tools/bin/ctrtool -h 2>&1 | head -n 2 || true
+
+      - name: Pull devkitARM container image
+        run: docker pull docker.io/devkitpro/devkitarm:latest
+
+      - name: Build clean-room 3D banner, CIA, and 3DSX
+        run: make banner && make cia && make verify
+
+      - name: Run zero-copyright & budget audit
+        run: python3 tools/verify_budgets.py --clean-cia dist/Pseudoregalia3DS.cia --clean-3dsx build/Pseudoregalia3DS.3dsx
+
+      - name: Run remote-control unit tests
+        run: python3 tools/test_o3ds_ctl_unit.py
+
+      - name: Upload 3DS binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pseudoregalia3DS-3ds-binaries
+          path: |
+            dist/Pseudoregalia3DS.cia
+            build/Pseudoregalia3DS.3dsx
+          if-no-files-found: error
+
+  build-asset-builder-linux:
+    name: Build Linux x64 Asset Builder
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-tk g++ gcc git curl unzip
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip numpy Pillow pyinstaller
+
+      - name: Build pinned ooz, dspadpcm_enc, and t3x_enc
+        run: |
+          set -euo pipefail
+          mkdir -p build/third_party tools/bin
+          git clone https://github.com/powzix/ooz.git build/third_party/ooz
+          git -C build/third_party/ooz checkout --quiet "${OOZ_COMMIT}"
+          cp tools/ooz_compat/stdafx.h build/third_party/ooz/stdafx.h
+          g++ -shared -fPIC -O3 -msse2 -Wno-write-strings -Wno-unused-result \
+            -Ibuild/third_party/ooz \
+            tools/ooz_wrapper.cpp \
+            build/third_party/ooz/bitknit.cpp \
+            build/third_party/ooz/lzna.cpp \
+            -o tools/bin/libooz.so
+          gcc -O3 -Wall -Wextra tools/dspadpcm_enc.c -lm -o tools/bin/dspadpcm_enc
+          g++ -O3 -std=c++17 -Wall -Wextra tools/t3x_enc.cpp -o tools/bin/t3x_enc
+
+      - name: Download pinned vgmstream-cli & license
+        run: |
+          set -euo pipefail
+          mkdir -p build/third_party/vgmstream_linux build/third_party/vgmstream_licenses
+          curl -fsSL -o build/third_party/vgmstream-linux.zip \
+            "https://github.com/vgmstream/vgmstream/releases/download/${VGMSTREAM_TAG}/vgmstream-linux.zip"
+          unzip -q -o build/third_party/vgmstream-linux.zip -d build/third_party/vgmstream_linux
+          cp build/third_party/vgmstream_linux/vgmstream-cli tools/bin/vgmstream-cli
+          chmod +x tools/bin/vgmstream-cli
+          curl -fsSL -o build/third_party/vgmstream_licenses/COPYING \
+            "https://raw.githubusercontent.com/vgmstream/vgmstream/${VGMSTREAM_TAG}/COPYING"
+
+      - name: Package standalone Linux Asset Builder
+        run: |
+          python3 tools/package_asset_builder.py \
+            --bin-dir tools/bin \
+            --licenses-dir build/third_party/vgmstream_licenses
+
+      - name: Run stripped-environment self-test
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/p3ds_ci_self_test
+          mkdir -p /tmp/p3ds_ci_self_test
+          tar -xzf dist/Pseudoregalia3DS-AssetBuilder-linux-x64.tar.gz -C /tmp/p3ds_ci_self_test
+          env -i HOME="${HOME}" PATH="/usr/bin:/bin" /tmp/p3ds_ci_self_test/build_assets.sh --self-test
+
+      - name: Upload Linux Asset Builder
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pseudoregalia3DS-AssetBuilder-linux-x64
+          path: dist/Pseudoregalia3DS-AssetBuilder-linux-x64.tar.gz
+          if-no-files-found: error
+
+  build-asset-builder-win64:
+    name: Build Windows x64 Asset Builder
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip numpy Pillow pyinstaller
+
+      - name: Set up MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build pinned ooz.dll, dspadpcm_enc.exe, and t3x_enc.exe
+        shell: cmd
+        run: |
+          if not exist build\third_party mkdir build\third_party
+          if not exist tools\bin mkdir tools\bin
+          git clone https://github.com/powzix/ooz.git build\third_party\ooz || exit /b 1
+          git -C build\third_party\ooz checkout --quiet %OOZ_COMMIT% || exit /b 1
+          cl /nologo /LD /O2 /MT /DWIN32 /DNDEBUG /Ibuild\third_party\ooz ^
+            tools\ooz_wrapper.cpp build\third_party\ooz\bitknit.cpp build\third_party\ooz\lzna.cpp ^
+            /Fe:tools\bin\ooz.dll || exit /b 1
+          cl /nologo /O2 /MT /W3 tools\dspadpcm_enc.c /Fe:tools\bin\dspadpcm_enc.exe || exit /b 1
+          cl /nologo /O2 /MT /EHsc /std:c++17 /W3 tools\t3x_enc.cpp /Fe:tools\bin\t3x_enc.exe || exit /b 1
+
+      - name: Download pinned vgmstream-win64 & licenses
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path build\third_party\vgmstream_win64, build\third_party\vgmstream_licenses, tools\bin | Out-Null
+          $zipPath = "build\third_party\vgmstream-win64.zip"
+          Invoke-WebRequest -Uri "https://github.com/vgmstream/vgmstream/releases/download/$env:VGMSTREAM_TAG/vgmstream-win64.zip" -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath build\third_party\vgmstream_win64 -Force
+          $vgmExe = Get-ChildItem -Path build\third_party\vgmstream_win64 -Filter "vgmstream-cli.exe" -Recurse | Select-Object -First 1
+          if (-not $vgmExe) { throw "vgmstream-cli.exe not found in archive" }
+          Copy-Item -Path $vgmExe.FullName -Destination tools\bin\ -Force
+          Get-ChildItem -Path $vgmExe.DirectoryName -Filter "*.dll" | Copy-Item -Destination tools\bin\ -Force
+          Get-ChildItem -Path build\third_party\vgmstream_win64 -Recurse -File |
+            Where-Object { $_.Name -match '^(COPYING|LICENSE|README)' } |
+            Copy-Item -Destination build\third_party\vgmstream_licenses\ -Force
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/vgmstream/vgmstream/$env:VGMSTREAM_TAG/COPYING" -OutFile build\third_party\vgmstream_licenses\COPYING
+
+      - name: Package standalone Windows Asset Builder
+        run: |
+          python tools/package_asset_builder.py --bin-dir tools/bin --licenses-dir build/third_party/vgmstream_licenses
+
+      - name: Run standalone Windows self-test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testDir = Join-Path $env:TEMP "p3ds_ci_self_test"
+          if (Test-Path $testDir) { Remove-Item -Recurse -Force $testDir }
+          Expand-Archive -Path dist\Pseudoregalia3DS-AssetBuilder-win64.zip -DestinationPath $testDir -Force
+          & (Join-Path $testDir "app\Pseudoregalia3DS-AssetBuilder.exe") --self-test
+          if ($LASTEXITCODE -ne 0) {
+            throw "Windows Asset Builder self-test failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Upload Windows Asset Builder
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pseudoregalia3DS-AssetBuilder-win64
+          path: dist/Pseudoregalia3DS-AssetBuilder-win64.zip
+          if-no-files-found: error

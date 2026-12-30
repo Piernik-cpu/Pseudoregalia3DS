@@ -109,3 +109,36 @@
 - **Diagnostics, First-Person & Physics (P0, P4d, P5f)**: `05_diag_dungeon.png` (`Free:22781K`), `06_firstperson.png` (`59.9 FPS`, crisp crosshair), `07_diag_theatre.png` (`Arena L:20282/22528K H:1880/4096K`, `Free:23182K`), `08_rm10_slide_pass.png` (`x=5.28`, Room `8`), `09_rm6_pole.png` (zero floor hairlines), `10_rm6_climbed.png` (`y=28.00`).
 - **Strong Eyes Boss (P1, P2)**: `11_strong_eyes_wake.png`, `12_strong_eyes_walk.png`, `13_strong_eyes_atk.png` — attached ponytail, hanging bandage, sword seated in hand, intact ForceWall, `0` `SIM_CLAMP`, `0 KB` linear delta.
 - **Dual-Eye 3D, Tear-Free Pans, Props, Doorways & Minimaps (P4a–P4d, P5d)**: `14_exterior_spawn_3d.png` (`51.5 FPS`), `15_pan_3d_exterior.png` (`56.4 FPS`, sleek save crystal, zero tear), `16_exterior_statue_3d.png` (`59.8 FPS`), `17_pan_lowercastle.png`, `18_pan_library.png`, `19_pan_3d_theatre.png` (`58.3 FPS`), `20_upper_spawn.png`, `21_princess.png` (`59.8 FPS`).
+
+---
+
+## Addendum — External SDMC Assets, Standalone Asset Builder & Clean-Room 3D Banner (`v0.1.0-alpha.1`)
+
+- **Build**: `Dec 30 2026 20:50:31` ([Pseudoregalia3DS.cia](../dist/Pseudoregalia3DS.cia) `0.61 MiB`, `Pseudoregalia3DS.3dsx` `0.80 MiB`, `0` compiler warnings, `ctrtool --verify` PASS, RomFS contains **only** `version.txt`).
+- **Clean-Room 3D HOME Menu Banner (Step 5a — User-Confirmed on Physical Old 3DS XL)**:
+  - Generated purely procedurally via pinned `skyfloogle/pycgfx` (`tools/make_3d_banner.py`, zero Steam assets): `banner.cgfx` `155.6 KB` (`COMMON`, rigid node TRS animations only — zero skeletal skinning/joints/weights), `banner.bin` `145.6 KB`, `icon.bin` `14,016 B`, original 2.80 s synthesized chime (`clip=0.000%`).
+  - Physically confirmed on Old 3DS XL HOME Menu with 3D slider UP: zero freeze/crash, smooth animation with true stereoscopic 3D depth, crisp 48×48 icon, clean jingle playback.
+- **Clean-Room Setup Screen (Step 5b)**:
+  - Verified on physical Old 3DS XL (`appState=8 MissingAssets`, `60.0 FPS`, `slider3d=1.0`, `linFreeKB=29622`, `vramFreeKB=5244`, `appFreeKB=29877`).
+  - Crisp 3DS system-font UI, accurate `[MISSING]` Assets Folder / Manifest and `[OK]` `sdmc:/3ds/dspfirm.cdc`, safe `[A]` Rescan while missing, and clean `[START]` exit to HOME Menu.
+- **Full 9-Zone Dual-Eye 3D SDMC Hardware Audit (Step 5c — Session `20261230_230425`)**:
+  - **Assets Source**: Exact output of standalone Linux PC Asset Builder (`354` files + `manifest.bin` `P3AM v1` `ver=0.1.0-alpha.1`, `116.41 MiB`, `t3x_enc` textures, pure-NumPy polyphase-resampled DSP-ADPCM audio) installed at `sdmc:/3ds/Pseudoregalia3DS/assets/` (`Assets: status=OK src=SDMC ver=0.1.0-alpha.1 dsp=1`).
+  - **Audit Result**: `python3 tools/audit_o3ds_logs.py --strict-perf` -> **Exit `0` (`[PASS]`)** across **`31,974` frames** (`606s`, `231` events, `19` zone transitions, `dropped=0`, `diskFull=0`).
+  - **Zero Issues**: `0` warnings, `0` errors, `0` `ASSET_ERR`, `0` `WARN SIM_CLAMP`, `0` `BGM_REFILL_SLOW`, `0` `HITCH`, and **`0` frames `>= 33.3 ms`** (`Hist: <16.7ms=15734, 16.7-20=15632, 20-25=297, 25-33.3=311, >=33.3=0`).
+  - **Memory & GPU Headroom**: `MaxCmdBuf=7.6%`, `MinFree(K): App=21664, Lin=2583, VRAM=4731`. **Exact `0 KB` steady-state leak** across Cycle 1 -> Cycle 2 (`VRAM=4731K`, `App=22185K`, `dLin=+0K` on all 9 zones).
+  - **Gameplay & Visual Checks**: Room 10 slide gap cleared (`x=5.28`, Room `8`), Room 6 8m climb pole cleared (`y=28.00`), `RDBG` touch cycle `[1, 2, 3, 0]`, Save Slots `0` & `1` untouched (Slot `2` used). All 16 real-hardware screenshots inspected visually — zero `t3x_enc` color-swap, alpha-fringe, vertical-flip, or tiling glitches.
+  - **Cold Boot from SDMC**: `~9.0 s` (`Props 1.83 s`, `Sybil+Anims 2.29 s`, `Audio 3.96 s`). Warm zone-load overhead vs RomFS: `+0.2 s` to `+1.9 s` (`Zone_Theatre` 22 MB matches RomFS at `2.94 s` vs `2.62–3.00 s`).
+
+### Per-Zone Dual-Eye 3D Performance & SDMC vs RomFS Load Times (`slider3d=1.00`, `depthScale=2.0`)
+
+| Zone | Frames | `dt p50` (ms) | `dt p95` (ms) | `cpu95` (ms) | `gpu95` (ms) | `cmdMax` | RomFS Load (ms) | SDMC Warm Load (ms) | SDMC Cold Load (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ZONE_Dungeon` | 9,705 | 16.7 | 17.5 | 6.3 | 11.0 | 5.7% | 976–1567 | 2048–2311 | 4092 |
+| `ZONE_LowerCastle` | 251 | 17.3 | 27.9 | 8.4 | 11.9 | 6.4% | 1886–2064 | 3211 | 5099 |
+| `ZONE_Exterior` | 592 | 19.8 | 27.5 | 8.6 | 14.3 | 7.6% | 1162–1229 | 1924 | 2100 |
+| `Zone_Library` | 265 | 17.9 | 24.3 | 6.4 | 13.7 | 4.2% | 862–928 | 1167 | 1992 |
+| `Zone_Caves` | 318 | 16.7 | 17.5 | 5.9 | 11.0 | 3.4% | 2425–2450 | 4329 | 4161 |
+| `Zone_Theatre` | 328 | 17.8 | **28.3** | 9.2 | 13.2 | 6.9% | 2619–2999 | 2938 | 3250 |
+| `Zone_Tower` | 268 | 16.9 | 23.0 | 7.6 | 11.0 | 5.5% | 1160–1254 | 1613 | 1920 |
+| `Zone_Upper` | 297 | 16.9 | 20.8 | 7.8 | 10.8 | 5.7% | 1390–1649 | 2624 | 2880 |
+| `Zone_PrincessChambers` | 7,044 | 16.7 | 17.4 | 6.5 | 6.3 | 3.5% | 436–470 | 1061 | 1186 |
