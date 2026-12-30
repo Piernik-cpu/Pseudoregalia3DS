@@ -4,6 +4,15 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMAGE="${DKP_IMAGE:-docker.io/devkitpro/devkitarm:latest}"
 
+# 0. Run host-native Project_CTR / bannertool directly when present in tools/bin/
+case "${1:-}" in
+  bannertool|makerom|ctrtool)
+    if [ -x "${REPO_ROOT}/tools/bin/$1" ]; then
+      exec "${REPO_ROOT}/tools/bin/$1" "${@:2}"
+    fi
+    ;;
+esac
+
 # 1. Native devkitPro if explicitly requested or already installed on PATH / $DEVKITPRO
 if [ "${DKP_NATIVE:-0}" = "1" ] || command -v arm-none-eabi-g++ >/dev/null 2>&1 || { [ -n "${DEVKITPRO:-}" ] && [ -x "${DEVKITPRO}/devkitARM/bin/arm-none-eabi-g++" ]; }; then
   EXTRA_PATH="${REPO_ROOT}/tools/bin"

@@ -1,12 +1,24 @@
 TARGET := Pseudoregalia3DS
 TITLE_ID := 000400000F5E0D00
 DKP ?= ./tools/run-dkp.sh
+EMBED_ROMFS ?= 0
+PYCGFX_COMMIT ?= 6c2e0cd53a5f4c3265b9aa9a1f30806f8291116e
+HOST_CXX := $(shell command -v g++ 2>/dev/null)
 
 BUILD_DIR := build
 DIST_DIR := dist
 ROMFS_DIR := $(BUILD_DIR)/romfs
-ROMFS_ZONES := $(wildcard $(ROMFS_DIR)/zones/*.p3z)
-ROMFS_DATA := $(wildcard $(ROMFS_DIR)/data/*.bin)
+CLEAN_ROMFS_DIR := $(BUILD_DIR)/clean_romfs
+
+ifeq ($(EMBED_ROMFS),1)
+ACTIVE_ROMFS_DIR := $(ROMFS_DIR)
+ROMFS_DEPS := $(wildcard $(ROMFS_DIR)/zones/*.p3z) $(wildcard $(ROMFS_DIR)/data/*.bin)
+else
+ACTIVE_ROMFS_DIR := $(CLEAN_ROMFS_DIR)
+ROMFS_DEPS := $(CLEAN_ROMFS_DIR)/version.txt
+endif
+
+PYTHON_BUILD := $(if $(wildcard build/venv/bin/python3),build/venv/bin/python3,python3)
 
 LIBCTRU := /opt/devkitpro/libctru
 ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
@@ -20,20 +32,21 @@ CPP_OBJS := $(patsubst src/%.cpp,$(BUILD_DIR)/%.o,$(CPP_SRCS))
 SHADERS := $(wildcard src/shaders/*.v.pica)
 SHBIN_OBJS := $(patsubst src/shaders/%.v.pica,$(BUILD_DIR)/%_shbin.o,$(SHADERS))
 SHBIN_HDRS := $(patsubst src/shaders/%.v.pica,$(BUILD_DIR)/%_shbin.h,$(SHADERS))
+.PRECIOUS: $(BUILD_DIR)/%.shbin $(BUILD_DIR)/%_shbin.s $(BUILD_DIR)/%_shbin.h
 
 .DEFAULT_GOAL := all
-.PHONY: all check-deps extract assets 3dsx cia verify clean
+.PHONY: all check-deps extract assets banner-deps banner 3dsx cia verify clean
 
 all: cia
 
 check-deps:
-	@python3 -c "import numpy, PIL; print('Python deps OK (numpy, Pillow)')"
-	@command -v gcc >/dev/null && command -v git >/dev/null && command -v ffmpeg >/dev/null || (echo "Missing gcc/git/ffmpeg" >&2; exit 1)
+	@$(PYTHON_BUILD) -c "import numpy, PIL; print('Python deps OK (numpy, Pillow)')"
+	@command -v gcc >/dev/null && command -v git >/dev/null || (echo "Missing gcc/git" >&2; exit 1)
 	@if [ -n "$${VGMSTREAM_CLI:-}" ] && [ -x "$$VGMSTREAM_CLI" ]; then echo "vgmstream-cli OK ($$VGMSTREAM_CLI)"; \
 	elif [ -x tools/bin/vgmstream-cli ]; then echo "vgmstream-cli OK (tools/bin/vgmstream-cli)"; \
 	elif command -v vgmstream-cli >/dev/null 2>&1; then echo "vgmstream-cli OK (PATH)"; \
 	else echo "Missing vgmstream-cli (place in tools/bin/, add to PATH, or set VGMSTREAM_CLI)" >&2; exit 1; fi
-	@$(DKP) bash -c "command -v arm-none-eabi-g++ >/dev/null && command -v picasso >/dev/null && command -v tex3ds >/dev/null && command -v 3dsxtool >/dev/null && command -v bannertool >/dev/null"
+	@$(DKP) bash -c "command -v arm-none-eabi-g++ >/dev/null && command -v picasso >/dev/null && command -v 3dsxtool >/dev/null && command -v bannertool >/dev/null"
 	@$(DKP) bash -c "if ! command -v makerom >/dev/null 2>&1 || ! command -v ctrtool >/dev/null 2>&1; then echo 'Warning: makerom/ctrtool not found (3dsx builds still work; cia/verify require Project_CTR)'; fi"
 	@echo "All required dependencies OK."
 
@@ -53,7 +66,35 @@ tools/bin/dspadpcm_enc: tools/dspadpcm_enc.c
 	@mkdir -p tools/bin
 	gcc -O3 -Wall -Wextra $< -lm -o $@
 
-assets: tools/bin/dspadpcm_enc
+tools/bin/t3x_enc: tools/t3x_enc.cpp
+	@mkdir -p tools/bin
+	@if [ -n "$(HOST_CXX)" ]; then \
+		$(HOST_CXX) -O3 -std=c++17 -Wall -Wextra $< -o $@; \
+	else \
+		$(DKP) g++ -O3 -std=c++17 -Wall -Wextra $< -o $@; \
+	fi
+
+banner-deps:
+	@mkdir -p build/third_party
+	@if [ ! -d build/third_party/pycgfx ]; then \
+		git clone https://github.com/skyfloogle/pycgfx.git build/third_party/pycgfx; \
+	fi
+	@if [ "$(PYCGFX_COMMIT)" != "HEAD" ]; then \
+		git -C build/third_party/pycgfx checkout --quiet $(PYCGFX_COMMIT); \
+	fi
+
+banner: banner-deps
+	$(PYTHON_BUILD) tools/make_3d_banner.py
+
+build/icon.bin build/banner.bin: tools/make_3d_banner.py
+	$(PYTHON_BUILD) tools/make_3d_banner.py
+
+$(CLEAN_ROMFS_DIR)/version.txt: assets/romfs_placeholder/version.txt
+	@rm -rf $(CLEAN_ROMFS_DIR)
+	@mkdir -p $(CLEAN_ROMFS_DIR)
+	cp $< $@
+
+assets: tools/bin/dspadpcm_enc tools/bin/t3x_enc
 	@mkdir -p $(ROMFS_DIR)
 	cp assets/romfs_placeholder/version.txt $(ROMFS_DIR)/version.txt
 	python3 tools/convert_textures.py --all-zones
@@ -64,7 +105,7 @@ assets: tools/bin/dspadpcm_enc
 	python3 tools/convert_ui.py
 	python3 tools/convert_notes.py
 	python3 tools/convert_audio.py --all
-	python3 tools/make_banner_icon.py
+	python3 tools/asset_manifest.py $(ROMFS_DIR)
 
 $(BUILD_DIR)/%.shbin: src/shaders/%.v.pica
 	@mkdir -p $(BUILD_DIR)
@@ -86,12 +127,12 @@ $(BUILD_DIR)/$(TARGET).elf: $(CPP_OBJS) $(SHBIN_OBJS)
 $(BUILD_DIR)/$(TARGET)_stripped.elf: $(BUILD_DIR)/$(TARGET).elf
 	$(DKP) arm-none-eabi-strip -o $@ $<
 
-$(BUILD_DIR)/$(TARGET).3dsx: $(BUILD_DIR)/$(TARGET).elf build/icon.bin $(ROMFS_ZONES) $(ROMFS_DATA)
-	$(DKP) 3dsxtool $< $@ --smdh=build/icon.bin --romfs=$(ROMFS_DIR)
+$(BUILD_DIR)/$(TARGET).3dsx: $(BUILD_DIR)/$(TARGET).elf build/icon.bin $(ROMFS_DEPS)
+	$(DKP) 3dsxtool $< $@ --smdh=build/icon.bin --romfs=$(ACTIVE_ROMFS_DIR)
 
-$(DIST_DIR)/$(TARGET).cia: $(BUILD_DIR)/$(TARGET)_stripped.elf meta/pseudoregalia.rsf build/icon.bin build/banner.bin $(ROMFS_ZONES) $(ROMFS_DATA)
+$(DIST_DIR)/$(TARGET).cia: $(BUILD_DIR)/$(TARGET)_stripped.elf meta/pseudoregalia.rsf build/icon.bin build/banner.bin $(ROMFS_DEPS)
 	@mkdir -p $(DIST_DIR)
-	$(DKP) makerom -f cia -o $@ -rsf meta/pseudoregalia.rsf -elf $< -icon build/icon.bin -banner build/banner.bin -DROMFS_ROOT=$(ROMFS_DIR)
+	$(DKP) makerom -f cia -o $@ -rsf meta/pseudoregalia.rsf -elf $< -icon build/icon.bin -banner build/banner.bin -DROMFS_ROOT=$(ACTIVE_ROMFS_DIR)
 
 3dsx: $(BUILD_DIR)/$(TARGET).3dsx
 
@@ -102,6 +143,6 @@ verify: $(DIST_DIR)/$(TARGET).cia
 	$(DKP) ctrtool -t cia $<
 
 clean:
-	rm -rf $(BUILD_DIR)/*.o $(BUILD_DIR)/*.d $(BUILD_DIR)/*.shbin $(BUILD_DIR)/*_shbin.* $(BUILD_DIR)/$(TARGET).* $(BUILD_DIR)/$(TARGET)_stripped.elf $(DIST_DIR)/$(TARGET).cia
+	rm -rf $(BUILD_DIR)/*.o $(BUILD_DIR)/*.d $(BUILD_DIR)/*.shbin $(BUILD_DIR)/*_shbin.* $(BUILD_DIR)/$(TARGET).* $(BUILD_DIR)/$(TARGET)_stripped.elf $(CLEAN_ROMFS_DIR) $(DIST_DIR)/$(TARGET).cia
 
 -include $(CPP_OBJS:.o=.d)
