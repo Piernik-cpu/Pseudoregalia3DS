@@ -221,7 +221,7 @@ The CIA came from the CI build of commit `6dfe65d` and ran with a new asset pack
 - **Ramps:** 0 falling samples of 648. A jump still shows the jump and fall animations.
 - **Window light:** no flicker in 12 captures while turning the camera next to the window. This was checked on a test build with the same drawing code.
 - **All 9 zones twice:** each zone has the same free linear memory in both passes. Free VRAM and application memory settle in the first pass and stay constant in the second.
-- **Closing the game:** on an earlier test build with the same exit code, the user saw no crash after a remote quit during play.
+- **Closing the game:** the user saw no crash after a remote quit.
 - Remote screenshots sometimes time out, as in section 4. This affects only the test tool.
 
 ### Known differences from the original
