@@ -1,6 +1,7 @@
 #include "audio.h"
 #include "asset_path.h"
 #include "o3ds_logger.h"
+#include "thread_util.h"
 #include <cstring>
 #include <cmath>
 #include <algorithm>
@@ -136,7 +137,8 @@ void AudioSystem::stopBgmStreamThread() {
     if (bgmThread_) {
         bgmThreadStop_.store(true, std::memory_order_release);
         LightEvent_Signal(&bgmWake_);
-        threadJoin(bgmThread_, 2000000000ULL);
+        // The thread reads into the buffers freed below: never free them while it is alive
+        if (!threadEnded(bgmThread_, kThreadStopTimeoutNs)) exitProcessNow();
         threadFree(bgmThread_);
         bgmThread_ = nullptr;
     }
@@ -322,7 +324,11 @@ bool AudioSystem::startBGM(const char* assetPath) {
     std::fseek(bgmFile_, bgmDataStart_, SEEK_SET);
     std::snprintf(curBgmPath_, sizeof(curBgmPath_), "%s", assetPath);
 
+#ifdef P3_TEST_BGM_STALL_MS
+    if (false) { // test builds only: always use the streaming thread
+#else
     if (bgmRamBuf_ && bgmDataBytes_ <= kBgmRamCapBytes) {
+#endif
         size_t got = std::fread(bgmRamBuf_, 1, bgmDataBytes_, bgmFile_);
         std::fclose(bgmFile_);
         bgmFile_ = nullptr;
@@ -450,6 +456,9 @@ void AudioSystem::bgmThreadLoop() {
                 toRead = std::min<uint32_t>((uint32_t)kBgmChunkBytes, bgmDataBytes_) & ~uint32_t(7);
             }
 
+#ifdef P3_TEST_BGM_STALL_MS
+            svcSleepThread(s64(P3_TEST_BGM_STALL_MS) * 1000000LL);
+#endif
             size_t got = std::fread(bgmStreamBuf_[i], 1, toRead, bgmFile_);
             got &= ~size_t(7);
             if (got == 0) continue;

@@ -2,6 +2,7 @@
 #include "asset_path.h"
 #include "o3ds_remote.h"
 #include "save_system.h"
+#include "thread_util.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -784,7 +785,7 @@ void O3dsLogger::closeFiles() {
     filesOpen_ = false;
 }
 
-void O3dsLogger::shutdown() {
+void O3dsLogger::beginShutdown() {
     if (!active_) return;
     active_ = false;
 
@@ -794,11 +795,20 @@ void O3dsLogger::shutdown() {
     urgentFlushReq_.store(true, std::memory_order_release);
     LightEvent_Signal(&wakeEvent_);
 
-    if (writerThread_) {
-        threadJoin(writerThread_, 2000000000ULL);
-        threadFree(writerThread_);
-        writerThread_ = nullptr;
-    }
+}
+
+bool O3dsLogger::waitStopped(uint64_t timeoutNs) {
+    return threadEnded(writerThread_, timeoutNs);
+}
+
+void O3dsLogger::shutdown() {
+    beginShutdown();
+    if (!writerThread_) return;
+
+    // The writer uses its stack, this object and the files until it ends: free nothing before that
+    if (!waitStopped(kThreadStopTimeoutNs)) exitProcessNow();
+    threadFree(writerThread_);
+    writerThread_ = nullptr;
 
     closeFiles();
     if (ptmuOk_) {
@@ -1097,11 +1107,15 @@ bool O3dsLogger::writeFileRaw(Handle fh, uint64_t& offset, const char* data, siz
 
     uint64_t t0 = svcGetSystemTick();
     inFsWrite_.store(true, std::memory_order_release);
+#ifdef P3_TEST_SD_STALL_MS
+    svcSleepThread(s64(P3_TEST_SD_STALL_MS) * 1000000LL); // test builds only: simulate a stalling SD card
+#endif
     u32 written = 0;
     Result rc = FSFILE_Write(fh, &written, offset, data, u32(len), doFlush ? FS_WRITE_FLUSH : 0);
     inFsWrite_.store(false, std::memory_order_release);
     uint32_t dtUs = ticksToUs(uint32_t(svcGetSystemTick() - t0));
 
+    sdSlow_ = dtUs > kSlowSdWriteUs;
     ++statSdWrites_;
     statSdWriteSumUs_ += dtUs;
     if (dtUs > statSdWriteMaxUs_) statSdWriteMaxUs_ = dtUs;
@@ -1125,6 +1139,7 @@ void O3dsLogger::flushBuffers(bool forceEvents, bool forceFrames, bool fsFlushEv
         writeFileRaw(eventsFile_, eventsOffset_, eventStage_, eventStageLen_, fsFlushEvents);
         eventStageLen_ = 0;
     }
+    if (sdSlow_ && stopping_.load(std::memory_order_acquire)) frameStageLen_ = 0; // closing: events only
     if (frameStageLen_ > 0 && (forceFrames || frameStageLen_ >= kFrameFlushThreshold)) {
         writeFileRaw(framesFile_, framesOffset_, frameStage_, frameStageLen_, fsFlushFrames);
         frameStageLen_ = 0;
@@ -1649,6 +1664,11 @@ void O3dsLogger::emitSessionEnd() {
     O3dsRemote::instance().onEventBytes(eventStage_ + endStart, w.length());
 }
 
+// On a slow card, closing must not wait for the queued per-frame rows: keep the events only
+bool O3dsLogger::skipFrameOnStop(const RecordSlot& s) const {
+    return sdSlow_ && s.kind == (uint8_t)RecordKind::Frame && stopping_.load(std::memory_order_acquire);
+}
+
 void O3dsLogger::writerLoop() {
     while (true) {
         LightEvent_WaitTimeout(&wakeEvent_, 250000000ULL); // 250ms wake interval
@@ -1668,7 +1688,8 @@ void O3dsLogger::writerLoop() {
             RecordSlot s = ring_[tail & kRingMask];
             ++tail;
             tail_.store(tail, std::memory_order_release);
-            processSlot(s);
+            if (skipFrameOnStop(s)) dropped_.fetch_add(1, std::memory_order_relaxed);
+            else                    processSlot(s);
             ++drained;
             if ((drained & 63u) == 0) {
                 head = head_.load(std::memory_order_acquire);
@@ -1683,6 +1704,8 @@ void O3dsLogger::writerLoop() {
 
         // Defer non-urgent SD writes during zone RomFS loads to prevent bus contention
         bool defer = ioBusy_.load(std::memory_order_acquire) && !isStopping && !urgentReq;
+        // Closing on a slow card: the final write below holds everything, so do not write twice
+        if (isStopping && sdSlow_) defer = true;
         if (!defer) {
             bool periodicFlush = (nowMs - lastFlushMs_ >= 3000);
             bool needEv = urgentReq || periodicFlush || (eventStageLen_ >= kEventFlushThreshold);
@@ -1705,7 +1728,8 @@ void O3dsLogger::writerLoop() {
                 RecordSlot s = ring_[tail & kRingMask];
                 ++tail;
                 tail_.store(tail, std::memory_order_release);
-                processSlot(s);
+                if (skipFrameOnStop(s)) dropped_.fetch_add(1, std::memory_order_relaxed);
+                else                    processSlot(s);
             }
             emitSessionEnd();
             flushBuffers(true, true, true, true);

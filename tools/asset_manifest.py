@@ -9,7 +9,7 @@ import sys
 import zlib
 from pathlib import Path
 
-ASSET_PACK_VERSION = "0.1.0-alpha.1"
+ASSET_PACK_VERSION = "0.1.0-alpha.2"
 MANIFEST_MAGIC = b"P3AM"
 MANIFEST_FORMAT_VERSION = 1
 HEADER_FMT = "<4sIIIQ16sI"

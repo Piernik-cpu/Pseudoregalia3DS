@@ -36,20 +36,30 @@ struct SettingsData {
     uint8_t controlPreset = 0; // 0=Standard (B Jump/Y Atk), 1=Swap B/Y, 2=Shoulder Slide/Swap R
 };
 
+enum class SaveReadStatus : uint8_t {
+    Missing, // no file anywhere: a genuinely new slot
+    Ok,
+    Corrupt, // a file exists but is truncated or fails magic/version/CRC
+};
+
 class SaveSystem {
 public:
     static constexpr int kNumSlots = 3;
 
     void init();
-    bool loadSlot(int slot, SaveSlotData& out);
+    bool loadSlot(int slot, SaveSlotData& out, SaveReadStatus* status = nullptr);
     bool saveSlot(int slot, SaveSlotData& data);
-    void eraseSlot(int slot);
+    bool eraseSlot(int slot);
 
     bool loadSettings(SettingsData& out);
     bool saveSettings(SettingsData& data);
 
 private:
     static uint32_t calcCrc32(const void* data, size_t len);
-    bool readFile(const char* name, void* buf, size_t len);
-    bool writeFile(const char* name, const void* buf, size_t len);
+    static bool isValid(const void* buf, size_t len, uint32_t magic);
+    static SaveReadStatus readArchiveFile(const char* name, void* buf, size_t len, uint32_t magic);
+    static SaveReadStatus readSdmcFile(const char* path, void* buf, size_t len, uint32_t magic);
+    static void recoverTmp(const char* name, size_t len, uint32_t magic);
+    SaveReadStatus readFile(const char* name, void* buf, size_t len, uint32_t magic);
+    bool writeFile(const char* name, const void* buf, size_t len, uint32_t magic);
 };

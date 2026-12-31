@@ -1,5 +1,6 @@
 #include "o3ds_remote.h"
 #include "o3ds_logger.h"
+#include "thread_util.h"
 #include "zone_manager.h"
 
 #include <arpa/inet.h>
@@ -449,7 +450,7 @@ void O3dsRemote::shutdown() {
     recAbort();
 
     if (serverThread_) {
-        threadJoin(serverThread_, 2000000000ULL);
+        if (!threadEnded(serverThread_, kThreadStopTimeoutNs)) exitProcessNow();
         threadFree(serverThread_);
         serverThread_ = nullptr;
     }
@@ -641,7 +642,7 @@ int O3dsRemote::formatStatusJson(char* json, size_t jsonSize) {
                   (unsigned long)((ipHost >> 8) & 0xFFu),
                   (unsigned long)(ipHost & 0xFFu));
 
-    return std::snprintf(
+    int len = std::snprintf(
         json, jsonSize,
         "{\"session\":\"%s\",\"relMs\":%lu,\"frame\":%lu,"
         "\"appState\":%u,\"appStateName\":\"%s\","
@@ -681,6 +682,8 @@ int O3dsRemote::formatStatusJson(char* json, size_t jsonSize) {
         unsigned(s.debugMode),
         ipStr,
         unsigned(connectedClients_.load(std::memory_order_relaxed)));
+    // snprintf returns the untruncated length; callers send that many bytes from json
+    return std::min(len, int(jsonSize) - 1);
 }
 
 bool O3dsRemote::recAllocBuffers(uint8_t mask) {

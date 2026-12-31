@@ -152,6 +152,7 @@ AccessControlInfo:
    - nim:aoc
    - nwm::UDS
    - ps:ps
+   - ptm:sysm
    - ptm:u
    - soc:U
    - ssl:C

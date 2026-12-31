@@ -49,6 +49,8 @@ public:
     void resetTransitionAnchor(const Vec3& pos);
     void setEncounterLocked(int encId, bool locked);
     void spawnSmallKey(const Vec3& pos);
+    void restoreKeeperKey(const WorldFlags& flags, const Vec3& pos);
+    bool isRestPoint(const Vec3& feetPos) const;
     void prepareVisible(const Frustum& fL, const Frustum& fR, bool stereo, const Vec3& camPos, float farZ);
 
     void update(const Zone& zone, int zoneIndex, Player& player, GameProgression& prog,

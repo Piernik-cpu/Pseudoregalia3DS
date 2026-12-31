@@ -73,7 +73,8 @@ void WorldActors::loadFromZone(const Zone& zone, int zoneIndex, const WorldFlags
 
     for (uint32_t i = 0; i < na && count_ < kMaxActors; ++i) {
         uint8_t t = za[i].type;
-        if (t == 0 || t == 6 || t == 11 || t == 17) continue;
+        // Type 10 (BP_Note) is an unfinished leftover with no text; the readable notes are type 14/2
+        if (t == 0 || t == 6 || t == 10 || t == 11 || t == 17 || t == 23) continue;
         if (i < 1024) zoneToLocal_[i] = count_;
         RuntimeActor& ra = list_[count_];
         ra.type = t;
@@ -189,6 +190,15 @@ void WorldActors::setEncounterLocked(int encId, bool locked) {
     rebuildDynamicColliders();
 }
 
+namespace {
+// The Strong Eyes key is spawned at runtime, so it has no per-zone persistIdx. Record its pickup in
+// bit 504 of collectedMask: zones 0-8 only use bits 0-503.
+constexpr int kKeeperKeyFlagZone = 9;
+constexpr int kKeeperKeyFlagIdx = 0;
+constexpr const char* kKeeperKeyTag = "KeeperKey";
+constexpr float kRestRadius = 2.6f;
+} // namespace
+
 void WorldActors::spawnSmallKey(const Vec3& pos) {
     if (count_ >= kMaxActors) return;
     RuntimeActor& k = list_[count_++];
@@ -201,7 +211,21 @@ void WorldActors::spawnSmallKey(const Vec3& pos) {
     k.pos = k.basePos;
     k.extent = {0.8f, 0.8f, 0.8f};
     k.iparam[0] = 0;
-    std::snprintf(k.tag, sizeof(k.tag), "KeeperKey");
+    std::snprintf(k.tag, sizeof(k.tag), "%s", kKeeperKeyTag);
+}
+
+// Put the key back if Strong Eyes was beaten but the key was never picked up (death, zone change, quit)
+void WorldActors::restoreKeeperKey(const WorldFlags& flags, const Vec3& pos) {
+    if (!flagGet(flags, kKeeperKeyFlagZone, kKeeperKeyFlagIdx)) spawnSmallKey(pos);
+}
+
+bool WorldActors::isRestPoint(const Vec3& feetPos) const {
+    Vec3 pCenter{feetPos.x, feetPos.y + 0.85f, feetPos.z};
+    for (int i = 0; i < count_; ++i) {
+        float r = kRestRadius + 0.1f;
+        if (list_[i].type == 2 && lengthSq(pCenter - list_[i].pos) < r * r) return true;
+    }
+    return false;
 }
 
 void WorldActors::update(const Zone& zone, int zoneIndex, Player& player, GameProgression& prog,
@@ -321,11 +345,12 @@ void WorldActors::update(const Zone& zone, int zoneIndex, Player& player, GamePr
                 }
             }
         } else if (a.type == 2) { // Save Crystal / Rest Chair
-            if (distSq < 2.6f * 2.6f) {
+            if (distSq < kRestRadius * kRestRadius) {
                 std::snprintf(interactPrompt_, sizeof(interactPrompt_), "[A] Rest");
                 if (interactDown) {
                     prog.health = prog.maxHealth;
                     prog.power = prog.maxPower;
+                    std::snprintf(flags.respawnZone, sizeof(flags.respawnZone), "%s", ZoneManager::zoneName(zoneIndex));
                     flags.respawnPos = pp;
                     flags.respawnYaw = player.yaw();
                     flags.hasRespawn = true;
@@ -404,15 +429,6 @@ void WorldActors::update(const Zone& zone, int zoneIndex, Player& player, GamePr
                 audio.playSFX(SfxId::RockBreak, 0.9f);
                 setToast("Barrier Shattered!");
             }
-        } else if (a.type == 10) { // Lore Note
-            if (distSq < 2.2f * 2.2f) {
-                std::snprintf(interactPrompt_, sizeof(interactPrompt_), "[A] Read Note");
-                if (interactDown) {
-                    outPopup.kind = ActorPopupEvent::Note;
-                    std::snprintf(outPopup.title, sizeof(outPopup.title), "%s", a.tag);
-                    audio.playSFX(SfxId::UiSelect, 0.7f);
-                }
-            }
         } else if (a.type == 12) { // Health Piece / Small Key / Major Key
             if (distSq < 1.55f * 1.55f) {
                 a.active = false;
@@ -420,6 +436,7 @@ void WorldActors::update(const Zone& zone, int zoneIndex, Player& player, GamePr
                 vfx.spawnSparkle(a.pos, 12, 255, 225, 95);
                 if (a.subtype == 1) {
                     ++prog.smallKeys;
+                    if (std::strcmp(a.tag, kKeeperKeyTag) == 0) flagSet(flags, kKeeperKeyFlagZone, kKeeperKeyFlagIdx);
                     audio.playSFX(SfxId::KeyGet, 0.9f);
                     setToast("Obtained Small Key");
                 } else if (a.subtype == 2) {
@@ -486,8 +503,10 @@ void WorldActors::update(const Zone& zone, int zoneIndex, Player& player, GamePr
                               (a.subtype == 0) ? "[A] Talk" : "[A] %s",
                               (a.subtype == 0) ? "" : a.tag);
                 if (interactDown && a.iparam[0] >= 0 && a.iparam[0] < (int)dialogues_.size()) {
-                    outPopup.kind = ActorPopupEvent::Dialogue;
-                    outPopup.id = a.iparam[0];
+                    // Examine points carry their row in the notes table (1-based): they are the lore notes
+                    bool isNote = (a.subtype == 2 && a.iparam[1] > 0);
+                    outPopup.kind = isNote ? ActorPopupEvent::Note : ActorPopupEvent::Dialogue;
+                    outPopup.id = isNote ? a.iparam[1] - 1 : a.iparam[0];
                     std::snprintf(outPopup.title, sizeof(outPopup.title), "%s",
                                   (a.subtype == 0) ? "Goatling" : a.tag);
                     std::snprintf(outPopup.body, sizeof(outPopup.body), "%s", dialogues_[a.iparam[0]].text);
@@ -536,7 +555,8 @@ void WorldActors::update(const Zone& zone, int zoneIndex, Player& player, GamePr
                         flags.timeTrialBest[slot] = trialTimer_;
                     }
                     if (medal > flags.timeTrialMedal[slot]) flags.timeTrialMedal[slot] = (int8_t)medal;
-                    if (activeTrialActor_ >= 0 && list_[activeTrialActor_].iparam[1] >= 0) {
+                    // Like the original, the reward needs at least the bronze time
+                    if (medal > 0 && activeTrialActor_ >= 0 && list_[activeTrialActor_].iparam[1] >= 0) {
                         int rwIdx = list_[activeTrialActor_].iparam[1];
                         if (rwIdx < count_) {
                             list_[rwIdx].triggered = true;
@@ -550,8 +570,15 @@ void WorldActors::update(const Zone& zone, int zoneIndex, Player& player, GamePr
                     for (int k = 0; k < count_; ++k) {
                         if (list_[k].type == 15 && list_[k].iparam[0] == activeTrialIdx_) list_[k].active = false;
                     }
-                    audio.playSFX(SfxId::UpgradeGet, 0.95f);
-                    setToast("Time Trial Complete!");
+                    if (medal > 0) {
+                        audio.playSFX(SfxId::UpgradeGet, 0.95f);
+                        setToast("Time Trial Complete!");
+                    } else {
+                        char msg[48];
+                        std::snprintf(msg, sizeof(msg), "Too slow! Bronze time: %.0f s", trialGoals_[0]);
+                        audio.playSFX(SfxId::UiCancel, 0.8f);
+                        setToast(msg, 3.5f);
+                    }
                 }
             }
         } else if (a.type == 16 && a.subtype == 1) { // Encounter Trigger (Strong Eyes!)

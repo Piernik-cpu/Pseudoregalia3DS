@@ -13,6 +13,7 @@ constexpr const char* kOutfitNames[MenuSystem::kNumOutfits] = {
 
 constexpr int kNumUpgrades = 18;
 constexpr int kMaxPauseNotes = 128;
+constexpr int kDebugRows = 1 + ZoneManager::kNumZones; // Sandbox + one warp per zone
 struct UpgradeUiMeta {
     uint32_t bit;
     UiSpriteId icon;
@@ -168,15 +169,29 @@ void MenuSystem::shutdown() {}
 
 void MenuSystem::refreshSlots(SaveSystem& save) {
     for (int i = 0; i < SaveSystem::kNumSlots; ++i) {
-        if (!save.loadSlot(i, slots_[i])) {
+        SaveReadStatus st = SaveReadStatus::Missing;
+        bool ok = save.loadSlot(i, slots_[i], &st);
+        slotDamaged_[i] = (st == SaveReadStatus::Corrupt);
+        if (!ok) {
             slots_[i] = SaveSlotData{};
             slots_[i].used = 0;
         }
     }
 }
 
+void MenuSystem::resetTitle(const char* notice) {
+    cursor_ = 0;
+    std::snprintf(titleNotice_, sizeof(titleNotice_), "%s", notice ? notice : "");
+}
+
 void MenuSystem::showPopup(const ActorPopupEvent& ev) {
     popup_ = ev;
+    // Blank lines between paragraphs would push the end of longer texts out of the popup box
+    char* out = popup_.body;
+    for (const char* p = popup_.body; *p; ++p) {
+        if (*p != '\n' || (out != popup_.body && out[-1] != '\n')) *out++ = *p;
+    }
+    *out = '\0';
 }
 
 void MenuSystem::setEndingStats(float playTimeSec, int upgradesCount, int majorKeys, int notesFound, int notesTotal) {
@@ -203,6 +218,7 @@ MenuAction MenuSystem::update(AppState& state, u32 kDown, u32 kHeld, bool touchD
         }
         if (kDown & (KEY_A | KEY_START)) {
             act.selectSfx = true;
+            titleNotice_[0] = '\0';
             if (cursor_ == 0) {
                 refreshSlots(save);
                 eraseConfirmSlot_ = -1;
@@ -211,6 +227,7 @@ MenuAction MenuSystem::update(AppState& state, u32 kDown, u32 kHeld, bool touchD
             } else if (cursor_ == 1) {
                 pauseTab_ = 3;
                 cursor_ = 0;
+                debugPage_ = DebugPage::None;
                 state = AppState::PauseMenu;
             } else {
                 act.quitApp = true;
@@ -222,10 +239,10 @@ MenuAction MenuSystem::update(AppState& state, u32 kDown, u32 kHeld, bool touchD
     if (state == AppState::FileSelect) {
         if (eraseConfirmSlot_ >= 0) {
             if (kDown & KEY_A) {
-                save.eraseSlot(eraseConfirmSlot_);
+                bool erased = save.eraseSlot(eraseConfirmSlot_);
                 refreshSlots(save);
                 eraseConfirmSlot_ = -1;
-                act.deleteSfx = true;
+                (erased ? act.deleteSfx : act.cancelSfx) = true;
             } else if (kDown & (KEY_B | KEY_X)) {
                 eraseConfirmSlot_ = -1;
                 act.cancelSfx = true;
@@ -245,10 +262,16 @@ MenuAction MenuSystem::update(AppState& state, u32 kDown, u32 kHeld, bool touchD
             return act;
         }
         if (kDown & KEY_X) {
-            if (slots_[cursor_].used) {
+            if (slots_[cursor_].used || slotDamaged_[cursor_]) {
                 eraseConfirmSlot_ = cursor_;
                 act.navSfx = true;
             }
+            return act;
+        }
+        if ((kDown & (KEY_A | KEY_START)) && slotDamaged_[cursor_]) {
+            // Never start a new game over a damaged save without asking
+            eraseConfirmSlot_ = cursor_;
+            act.navSfx = true;
             return act;
         }
         if (kDown & (KEY_A | KEY_START)) {
@@ -269,6 +292,48 @@ MenuAction MenuSystem::update(AppState& state, u32 kDown, u32 kHeld, bool touchD
     }
 
     if (state == AppState::PauseMenu) {
+        if (kDown & KEY_START || kDown & (KEY_L | KEY_R) || (touchDown && ty < 30)) {
+            if (debugPage_ != DebugPage::None) cursor_ = 0;
+            debugPage_ = DebugPage::None;
+        }
+        if (debugPage_ == DebugPage::Warning) {
+            if (kDown & KEY_A) {
+                debugPage_ = DebugPage::Menu;
+                cursor_ = 0;
+                act.selectSfx = true;
+            } else if (kDown & KEY_B) {
+                debugPage_ = DebugPage::None;
+                act.cancelSfx = true;
+            }
+            return act;
+        }
+        if (debugPage_ == DebugPage::Menu) {
+            if (kDown & KEY_DUP)   { cursor_ = (cursor_ + kDebugRows - 1) % kDebugRows; act.navSfx = true; }
+            if (kDown & KEY_DDOWN) { cursor_ = (cursor_ + 1) % kDebugRows; act.navSfx = true; }
+            if (kDown & KEY_B) {
+                debugPage_ = DebugPage::None;
+                cursor_ = 0;
+                act.cancelSfx = true;
+            } else if ((kDown & KEY_A) && cursor_ == 0) {
+                settings.sandboxAll = !settings.sandboxAll;
+                if (settings.sandboxAll) {
+                    prog.abilities = Ability::AllCoreSandbox;
+                    prog.unlockedOutfitsMask = 0x0FFFu;
+                }
+                act.settingsChanged = true;
+                act.selectSfx = true;
+            } else if (kDown & KEY_A) {
+                if (inGame_) {
+                    act.warpZone = cursor_ - 1;
+                    act.selectSfx = true;
+                    debugPage_ = DebugPage::None;
+                    cursor_ = 0;
+                } else {
+                    act.cancelSfx = true;
+                }
+            }
+            return act;
+        }
         if (kDown & KEY_L) { pauseTab_ = (pauseTab_ + 3) % 4; cursor_ = 0; act.navSfx = true; }
         if (kDown & KEY_R) { pauseTab_ = (pauseTab_ + 1) % 4; cursor_ = 0; act.navSfx = true; }
         if (touchDown && ty < 30) {
@@ -314,7 +379,7 @@ MenuAction MenuSystem::update(AppState& state, u32 kDown, u32 kHeld, bool touchD
             int foundList[kMaxPauseNotes];
             int foundCnt = 0;
             for (int i = 0; i < notes.count() && foundCnt < kMaxPauseNotes; ++i) {
-                if (prog.hasNote(i) || settings.sandboxAll) foundList[foundCnt++] = i;
+                if (NotesDB::isPlaced(i) && (prog.hasNote(i) || settings.sandboxAll)) foundList[foundCnt++] = i;
             }
             if (foundCnt > 0) {
                 if (kDown & KEY_DUP)   { noteScroll_ = (noteScroll_ + foundCnt - 1) % foundCnt; act.navSfx = true; }
@@ -350,17 +415,9 @@ MenuAction MenuSystem::update(AppState& state, u32 kDown, u32 kHeld, bool touchD
                     state = AppState::TitleScreen;
                 }
             }
-            if (kDown & KEY_Y && cursor_ == 7) {
-                // Opt-in Sandbox toggle hidden behind [Y] on Reveal Map row? Better: [X] on Options header!
-            }
             if (kDown & KEY_X) {
-                settings.sandboxAll = !settings.sandboxAll;
-                if (settings.sandboxAll) {
-                    prog.abilities = Ability::AllCoreSandbox;
-                    prog.unlockedOutfitsMask = 0x0FFFu;
-                }
-                act.settingsChanged = true;
-                act.selectSfx = true;
+                debugPage_ = DebugPage::Warning;
+                act.navSfx = true;
             }
         }
         return act;
@@ -449,7 +506,7 @@ void MenuSystem::drawTop(AppState state, const UiAtlas& ui, const BitmapFont& fo
         } else if (popup_.kind == ActorPopupEvent::Dialogue || popup_.kind == ActorPopupEvent::Note) {
             drawPanelBox(ui, 26.0f, 118.0f, 348.0f, 108.0f, z, 240);
             fontDisplay.drawText(popup_.title, 40.0f, 124.0f, z, 0.82f, C2D_Color32(250, 224, 140, 255));
-            fontBody.drawWrapped(popup_.body, 40.0f, 148.0f, 320.0f, z, 0.90f, C2D_Color32(242, 236, 252, 255), 4);
+            fontBody.drawWrapped(popup_.body, 40.0f, 148.0f, 320.0f, z, 0.90f, C2D_Color32(242, 236, 252, 255), 5);
             fontBody.drawText("[A]", 344.0f, 204.0f, z, 0.82f, C2D_Color32(212, 185, 125, 255));
         }
         return;
@@ -522,6 +579,9 @@ void MenuSystem::drawBottom(AppState state, const UiAtlas& ui, const BitmapFont&
             fontDisplay.drawCentered(opts[i], 160.0f, y + 6.0f, z, 0.92f,
                                      sel ? C2D_Color32(255, 238, 178, 255) : C2D_Color32(228, 220, 242, 255));
         }
+        if (titleNotice_[0] != '\0') {
+            fontBody.drawCentered(titleNotice_, 160.0f, 214.0f, z, 0.86f, C2D_Color32(255, 150, 165, 255));
+        }
         return;
     }
 
@@ -543,6 +603,10 @@ void MenuSystem::drawBottom(AppState state, const UiAtlas& ui, const BitmapFont&
                               slots_[i].prog.health / 2, (slots_[i].prog.health & 1) ? 5 : 0,
                               keys, mins, secs, slots_[i].bossPrincessDefeated ? " [CLEAR]" : "");
                 fontBody.drawText(line, 26.0f, y + 26.0f, z, 0.85f, C2D_Color32(226, 220, 244, 255));
+            } else if (slotDamaged_[i]) {
+                std::snprintf(line, sizeof(line), "File %d - Damaged Save", i + 1);
+                fontBody.drawText(line, 26.0f, y + 6.0f, z, 0.92f, C2D_Color32(255, 150, 165, 255));
+                fontBody.drawText("Cannot be read. [X] Erase to reuse.", 26.0f, y + 26.0f, z, 0.85f, C2D_Color32(226, 220, 244, 255));
             } else {
                 std::snprintf(line, sizeof(line), "File %d - New Game", i + 1);
                 fontBody.drawText(line, 26.0f, y + 16.0f, z, 0.95f, C2D_Color32(195, 185, 220, 255));
@@ -571,7 +635,29 @@ void MenuSystem::drawBottom(AppState state, const UiAtlas& ui, const BitmapFont&
                                   active ? C2D_Color32(252, 230, 160, 255) : C2D_Color32(195, 185, 220, 255));
         }
 
-        if (pauseTab_ == 0) {
+        if (debugPage_ == DebugPage::Warning) {
+            drawPanelBox(ui, 10.0f, 34.0f, 300.0f, 174.0f, z, 232);
+            fontDisplay.drawCentered("Warning: Debug Menu", 160.0f, 42.0f, z, 0.86f, C2D_Color32(255, 150, 165, 255));
+            fontBody.drawWrapped("These options are for testing and can spoil or break your progress.\n"
+                                 "Sandbox unlocks every ability and outfit, also in new games. Warp skips parts of the story.\n"
+                                 "Once you save, this cannot be undone, even if you turn Sandbox off. Use a spare file.",
+                                 22.0f, 70.0f, 276.0f, z, 0.84f, C2D_Color32(238, 232, 252, 255), 9);
+            fontBody.drawCentered("[A] I understand   [B] Back", 160.0f, 216.0f, z, 0.84f, C2D_Color32(228, 215, 170, 255));
+        } else if (debugPage_ == DebugPage::Menu) {
+            fontBody.drawCentered("Saving makes these changes permanent!", 160.0f, 31.0f, z, 0.82f, C2D_Color32(255, 150, 165, 255));
+            for (int i = 0; i < kDebugRows; ++i) {
+                float y = 48.0f + i * 16.5f;
+                char line[48];
+                if (i == 0) std::snprintf(line, sizeof(line), "Sandbox (unlock all):  < %s >", settings.sandboxAll ? "ON" : "OFF");
+                else std::snprintf(line, sizeof(line), "Warp: %s", ZoneManager::zoneDisplayName(i - 1));
+                if (cursor_ == i) C2D_DrawRectSolid(12.0f, y, z, 296.0f, 16.0f, C2D_Color32(105, 66, 155, 240));
+                bool enabled = (i == 0 || inGame_);
+                fontBody.drawText(line, 20.0f, y + 1.0f, z, 0.80f,
+                                  enabled ? C2D_Color32(246, 238, 255, 255) : C2D_Color32(130, 120, 155, 255));
+            }
+            fontBody.drawCentered(inGame_ ? "[A] Select   [B] Back" : "Warp needs a loaded game   [B] Back",
+                                  160.0f, 220.0f, z, 0.78f, C2D_Color32(215, 198, 155, 255));
+        } else if (pauseTab_ == 0) {
             for (int i = 0; i < kNumUpgrades; ++i) {
                 int col = i % 6, row = i / 6;
                 float x = 10.0f + col * 50.0f;
@@ -620,14 +706,14 @@ void MenuSystem::drawBottom(AppState state, const UiAtlas& ui, const BitmapFont&
             int foundList[kMaxPauseNotes];
             int foundCnt = 0;
             for (int i = 0; i < notes.count() && foundCnt < kMaxPauseNotes; ++i) {
-                if (prog.hasNote(i) || settings.sandboxAll) foundList[foundCnt++] = i;
+                if (NotesDB::isPlaced(i) && (prog.hasNote(i) || settings.sandboxAll)) foundList[foundCnt++] = i;
             }
             drawPanelBox(ui, 10.0f, 34.0f, 300.0f, 174.0f, z, 226);
             if (foundCnt > 0) {
                 if (noteScroll_ >= foundCnt) noteScroll_ = 0;
                 const LoreNote& n = notes.get(foundList[noteScroll_]);
                 char hdr[64];
-                std::snprintf(hdr, sizeof(hdr), "Note %d/%d  (%d/%d found)", noteScroll_ + 1, foundCnt, foundCnt, notes.count());
+                std::snprintf(hdr, sizeof(hdr), "Note %d/%d  (%d/%d found)", noteScroll_ + 1, foundCnt, foundCnt, notes.placedCount());
                 fontDisplay.drawCentered(hdr, 160.0f, 41.0f, z, 0.72f, C2D_Color32(252, 226, 145, 255));
                 fontBody.drawWrapped(n.text, 22.0f, 66.0f, 276.0f, z, 0.84f, C2D_Color32(238, 232, 252, 255), 9);
             } else {
@@ -656,7 +742,7 @@ void MenuSystem::drawBottom(AppState state, const UiAtlas& ui, const BitmapFont&
                 fontBody.drawText(lines[i], 20.0f, y + 1.0f, z, 0.80f, C2D_Color32(246, 238, 255, 255));
             }
             char sbuf[48];
-            std::snprintf(sbuf, sizeof(sbuf), "[X] Sandbox:%s  [B] Resume", settings.sandboxAll ? "ON" : "OFF");
+            std::snprintf(sbuf, sizeof(sbuf), "[X] Debug Menu   [B] Resume");
             fontBody.drawCentered(sbuf, 160.0f, 220.0f, z, 0.78f, C2D_Color32(215, 198, 155, 255));
         }
         return;

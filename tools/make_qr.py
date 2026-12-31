@@ -12,7 +12,7 @@ from pathlib import Path
 import qrcode
 from PIL import Image, ImageDraw, ImageFont
 
-DEFAULT_VERSION = "0.1.0-alpha.1"
+DEFAULT_VERSION = "0.1.0-alpha.2"
 DEFAULT_URL = (
     "https://github.com/Piernik-cpu/Pseudoregalia3DS/releases/download/"
     f"v{DEFAULT_VERSION}/Pseudoregalia3DS.cia"

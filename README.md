@@ -11,7 +11,7 @@ This is an entirely vibecoded (unfortunately) project aiming to port the Steam v
 
 ## Quick Install (Early Alpha Pre-Release — No Compiler Needed!)
 
-Prebuilt zero-copyright binaries are published on the [**v0.1.0-alpha.1 Pre-Release**](https://github.com/Piernik-cpu/Pseudoregalia3DS/releases/tag/v0.1.0-alpha.1) page:
+Prebuilt zero-copyright binaries are published on the [**v0.1.0-alpha.2 Pre-Release**](https://github.com/Piernik-cpu/Pseudoregalia3DS/releases/tag/v0.1.0-alpha.2) page:
 
 1. **Install the clean `~0.6 MB` app on your 3DS** (zero copyrighted game files inside — RomFS contains only `version.txt`):
    - **FBI QR Code:** Open **FBI → Remote Install → Scan QR Code** and scan `Pseudoregalia3DS_FBI_QR.png` from the release page, **or**
@@ -32,17 +32,17 @@ Prebuilt zero-copyright binaries are published on the [**v0.1.0-alpha.1 Pre-Rele
 ### What Works
 - **Target Hardware:** Native C++17 / PICA200 (`citro3d` / `citro2d`) engine targeting the **Old Nintendo 3DS / Old 3DS XL / Old 2DS** (64 MB mode, 268 MHz ARM11).
 - **Performance:** In automated real-hardware sweeps on an Old 3DS XL (Luma3DS) running from external SDMC assets, all 9 zones ran at **30–60 FPS** (`p95 frame time <= 28.3 ms`, zero frames `>= 33.3 ms` over 31,974 frames) even with full dual-eye **Stereoscopic 3D** enabled (see [docs/o3ds_hw_test_report.md](docs/o3ds_hw_test_report.md) and [docs/verification_report.md](docs/verification_report.md)).
-- **World & Progression:** All 9 zones (*Dilapidated Dungeon*, *Castle Sansa*, *Empty Bailey*, *Listless Library*, *The Underbelly*, *Twilight Theatre*, *Tower Remains*, *Sansa Keep*, and *The Great Door*), both bosses (*Strong Eyes* and *The Princess*), 8 regular enemy archetypes, Goatling NPCs, 18 upgrades, 12 unlockable outfits (+ *"Give Sybil Pants"* toggle), 5 Major Keys, Small Keys, Time Trials, 78 lore notes, Ending, and Credits.
+- **World & Progression:** All 9 zones (*Dilapidated Dungeon*, *Castle Sansa*, *Empty Bailey*, *Listless Library*, *The Underbelly*, *Twilight Theatre*, *Tower Remains*, *Sansa Keep*, and *The Great Door*), both bosses (*Strong Eyes* and *The Princess*), 8 regular enemy archetypes, Goatling NPCs, 18 upgrades, 12 outfits (*Big Pants* through the *"Give Sybil Pants"* toggle), 5 Major Keys, Small Keys, Time Trials, 21 lore notes, Ending, and Credits.
 - **Movement & Combat:** Core platforming and tech (*Slide*, *Solar Wind* long-jump, *Sunsetter* plunge & high flip, *Sun Greaves* multi wall-kick, *Cling Gem* wall-ride, ledge grab, pole climbing, *Dream Breaker* 3-hit combo, *Strikebreak*, *Soul Cutter*, *Focus Heal*, Lock-On, and First-Person view).
 - **Audio:** 11 BGM tracks and 75 SFX cues converted to 4-bit Nintendo DSP-ADPCM (`.p3adpcm`) via `ndsp`.
 - **External SD Assets & Native Setup Screen:** Loads converted game assets from `sdmc:/3ds/Pseudoregalia3DS/assets/` with `manifest.bin` (`P3AM v1` CRC32 & version check). If assets are missing, incomplete, or outdated, boots into a clean-room dual-screen **Setup Required** screen using the 3DS built-in system font (`[A] Rescan SD`, DSP firmware check, `[START/B] Exit`).
 - **Clean-Room 3D HOME Menu Banner:** Original procedural animated 3D crystal & archway banner (`pycgfx`, rigid node TRS only), original 48×48 SMDH icon, and original synthesized 2.8s jingle — zero Steam assets.
 - **Standalone PC Asset Builder:** Drag-and-drop Windows x64 (`.zip`) and Linux x64 (`.tar.gz`) PyInstaller bundles with built-in C++17 `t3x_enc` (replacing `tex3ds`) and pure-NumPy polyphase audio resampling (replacing `ffmpeg`).
-- **Dual-Screen UI & Options:** Bottom-screen **Full Map** (touch pan/zoom/recenter), **Split Map + Touch Camera**, and **Diagnostics**; 3 save slots; adjustable 3D depth, BGM/SFX volume, camera sensitivity, Invert Y, Crisp (`NEAREST`) vs Linear textures, optional Retro 15 Hz animation stepping, Map Reveal Assist, and 3 control presets.
+- **Dual-Screen UI & Options:** Bottom-screen **Full Map** (touch pan/zoom/recenter), **Split Map + Touch Camera**, and **Diagnostics**; 3 save slots; adjustable 3D depth, BGM/SFX volume, camera sensitivity, Invert Y, Crisp (`NEAREST`) vs Linear textures, optional Retro 15 Hz animation stepping, Map Reveal Assist, 3 control presets, and a Debug Menu (Sandbox and zone warp) behind a warning.
 
 ### Known Limitations (Early Alpha — Not a Definitive Release)
 - **Limited manual playthrough testing:** Only the first zone (*Dilapidated Dungeon*) has been manually playtested on hardware so far; later zones have only gone through automated sweeps.
-- **New 3DS untested / unoptimized:** Not yet tested on New 3DS / New 2DS XL hardware, and New 3DS-specific features (C-Stick, `ZL`/`ZR`, 804 MHz CPU clock, L2 cache) are not implemented yet.
+- **New 3DS support is new:** The game uses the faster New 3DS CPU mode and the C-Stick (camera), but this has only been tested in an emulator. `ZL`/`ZR` are not used.
 - **Windows Asset Builder field testing:** The Windows x64 Asset Builder passes automated CI `--self-test` checks on `windows-latest`, but has not yet been manually tested on a physical Windows PC.
 - **PC parity:** Because this is a clean-room PICA200 reimplementation rather than Unreal Engine 5, some visual effects, lighting, AI details, and physics edge cases differ from the PC version.
 - **Save compatibility:** Save data format (`v2`) may change in future alpha updates.
@@ -57,6 +57,7 @@ Three presets are available under **Pause → Options → Control Preset** (`Sta
 | :--- | :--- | :--- | :--- |
 | **Circle Pad** | Move Sybil | Move Sybil | Move Sybil |
 | **D-Pad** | Orbit camera / Menu navigation | Orbit camera / Menu navigation | Orbit camera / Menu navigation |
+| **C-Stick** (New 3DS) | Orbit camera | Orbit camera | Orbit camera |
 | **B** | Jump / Wall-Kick / High Flip | Attack / Hold: Strikebreak | Jump / Wall-Kick / High Flip |
 | **Y** | Attack / Hold: Strikebreak | Jump / Wall-Kick / High Flip | Attack / Hold: Strikebreak |
 | **R** | Slide / Crouch / Plunge / Wall-Ride | Slide / Crouch / Plunge / Wall-Ride | Tap: Recenter / Hold: Lock-On |
@@ -149,7 +150,7 @@ Three presets are available under **Pause → Options → Control Preset** (`Sta
 - **CIA (HOME Menu):** Copy `dist/Pseudoregalia3DS.cia` to your SD card and install it with [FBI](https://github.com/Steveice10/FBI).
   - Save data is stored in the title's internal `ARCHIVE_SAVEDATA` (Title ID `000400000F5E0D00`).
 - **3DSX (Homebrew Launcher):** Copy `build/Pseudoregalia3DS.3dsx` to `sdmc:/3ds/Pseudoregalia3DS/Pseudoregalia3DS.3dsx` and launch via the Homebrew Launcher.
-  - Save data is stored in `sdmc:/3ds/Pseudoregalia3DS/` (`settings.sav`, `slot0.sav`–`slot2.sav`).
+  - Save data (`settings.sav`, `slot0.sav`–`slot2.sav`): the CIA uses its own SaveData archive and falls back to `sdmc:/3ds/Pseudoregalia3DS/`; the 3DSX always saves in `sdmc:/3ds/Pseudoregalia3DS/`.
 
 ### Optional Debug & Telemetry Flags
 Hardware telemetry logging and the local Wi-Fi debug server are **disabled by default**. To enable them on real hardware, create an empty marker file on your SD card:

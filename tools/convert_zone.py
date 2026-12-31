@@ -99,6 +99,13 @@ PROP_IDS = {
     "megadoor": 26,
 }
 
+# For a mesh with no material at all (one Theatre doorway): the brick used by the wall next to it
+EMPTY_MESH_MATERIAL = "/Game/MatTex/Materials/Env/Walls/M64_DarkTriBricks"
+
+# Mesh and scale that BP_RestChair gives to its seat; a map only stores what it changes
+REST_CHAIR_MESH = "/Game/Maps/_GENERATED/rittz/Cylinder_80E0306B"
+REST_CHAIR_SCALE = [1.0, 1.0, 1.1]
+
 RICH_TAG_RE = re.compile(r"\[[^\]]*\]\(([^)]*)\)")
 
 
@@ -391,6 +398,20 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
             except Exception:
                 exp_props[ex["index"]] = {}
 
+    # Seats changed by the map (a hay bale, another material) are baked into the zone; hidden ones are not drawn at all
+    changed_seats: set[int] = set()
+    seatless_chairs: set[int] = set()
+    for ex in umap.exports:
+        owner = exp_map.get(ex["outer_index"])
+        if umap.export_class_name(ex) != "StaticMeshComponent" or not owner or "BP_RestChair" not in umap.export_class_name(owner):
+            continue
+        seat = exp_props[ex["index"]]
+        seat.setdefault("RelativeScale3D", REST_CHAIR_SCALE)
+        if "StaticMesh" in seat or "OverrideMaterials" in seat:
+            changed_seats.add(ex["index"])
+        if ex["index"] in changed_seats or seat.get("bHiddenInGame", False):
+            seatless_chairs.add(owner["index"])
+
     def get_world_transform(exp_idx: int, depth: int = 0) -> np.ndarray:
         if exp_idx <= 0 or depth > 12:
             return np.eye(4, dtype=np.float64)
@@ -403,6 +424,21 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
         if isinstance(ap, dict) and ap.get("ref", 0) > 0:
             return get_world_transform(ap["ref"], depth + 1) @ local_m
         return local_m
+
+    def resolve_material_ref(ref: int, depth: int = 0) -> str | None:
+        """Material path of an import, or of the parent of an instance stored inside the map."""
+        if ref < 0 and (-ref - 1) < len(umap.imports):
+            return umap.resolve_index(umap.imports[-ref - 1]["outer_index"])
+        inst = exp_map.get(ref) if ref > 0 and depth < 8 else None
+        if inst is None:
+            return None
+        r = BinaryReader(umap.full_bytes, inst["serial_offset"])
+        parent = umap.read_property_list(r, inst["serial_offset"] + inst["serial_size"]).get("Parent")
+        return resolve_material_ref(parent.get("ref", 0), depth + 1) if isinstance(parent, dict) else None
+
+    def actor_label(ex: dict) -> str:
+        owner = exp_map.get(ex["outer_index"])
+        return owner["object_name"] if owner else ex["object_name"]
 
     def world_box_extent(wm: np.ndarray, b_ext, b_scl, min_xz: float = 1.5, min_y: float = 1.0) -> tuple[float, float, float]:
         local_ext = np.array([abs(float(b_ext[0]) * float(b_scl[0])),
@@ -486,6 +522,9 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
         info = mat_db.get(mat_key) or {}
         tex_id = int(info.get("tex_id", -1))
         col_lin = [float(x) for x in (info.get("color") or [1.0, 1.0, 1.0, 1.0])[:4]]
+        if str(info.get("tex_path")).endswith("/sidewaysGradient"):
+            # The light bridge uses this black and white texture as an opacity mask, not as a color
+            tex_id, col_lin = -1, [*col_lin[:3], 0.75]
         bm_str = str(info.get("blend_mode", "BLEND_Opaque"))
         bm = 2 if ("Translucent" in bm_str or "Additive" in bm_str) else (1 if "Masked" in bm_str else 0)
         if bm == 1 and not info.get("has_alpha", False):
@@ -564,7 +603,8 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
             actors.append(make_actor_rec(2, 0, 0, PROP_IDS["save_crystal"], pos=pos, rot=rot, extent=(0.8, 1.2, 0.8), tag=ex["object_name"]))
         elif "BP_RestChair" in cn:
             pos, rot, _, _ = get_actor_pos_rot_scl(props)
-            actors.append(make_actor_rec(2, 1, 0, PROP_IDS["rest_chair"], pos=pos, rot=rot, extent=(0.9, 1.0, 0.9), tag=ex["object_name"]))
+            seat_prop = PROP_IDS["none" if ex["index"] in seatless_chairs else "rest_chair"]
+            actors.append(make_actor_rec(2, 1, 0, seat_prop, pos=pos, rot=rot, extent=(0.9, 1.0, 0.9), tag=ex["object_name"]))
         elif "BP_UpgradeBase" in cn:
             pos, rot, _, _ = get_actor_pos_rot_scl(props)
             uid = int(props.get("ID", 0))
@@ -735,7 +775,7 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
             pos, rot, scl, _ = get_actor_pos_rot_scl(props)
             cscl = (2.4 * scl[0], 0.4 * scl[1], 2.4 * scl[2])
             cext = (1.2 * scl[0], 0.3 * scl[1], 1.2 * scl[2])
-            actors.append(make_actor_rec(19, 0, 0, PROP_IDS["moving_block"], pos=pos, rot=rot, scale=cscl, extent=cext, delta=(0.0, -5.0, 0.0), tag="CutDrop"))
+            actors.append(make_actor_rec(19, 0, 0, PROP_IDS["breakable_block"], pos=pos, rot=rot, scale=cscl, extent=cext, delta=(0.0, -5.0, 0.0), tag="CutDrop"))
         elif "BP_HpHitable" in cn:
             outer_n = umap.resolve_index(ex["outer_index"])
             # BP_HpHitable is an ActorComponent attached to other BPs (BounceHitter, BreakableWall, etc.),
@@ -776,6 +816,75 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
                     mpos = ue_to_engine_pos(*wm[:3, 3])
                     actors.append(make_actor_rec(21, 0, 0, PROP_IDS["first_mirror"], pos=mpos, extent=(1.8, 2.5, 1.8), tag="IntroMirror"))
                     break
+
+    # The port does not reproduce the size of switch and cut-down platforms, so a pit that needs one to be
+    # crossed must stay walkable. Collect the space each platform takes in the original, in all its states.
+    platform_boxes = []
+    for ex in umap.exports:
+        if not umap.export_class_name(ex).startswith(("BP_SwA_StaticMesh", "BP_CutAndDropPlatform")):
+            continue
+        props = exp_props.get(ex["index"], {})
+        root_wm = get_actor_pos_rot_scl(props)[3]
+        states = [st.get("Translation") or [0, 0, 0] for st in props.get("statePositions") or [] if isinstance(st, dict)]
+        pts = []
+        for comp in umap.exports:
+            if comp["outer_index"] != ex["index"] or umap.export_class_name(comp) != "StaticMeshComponent":
+                continue
+            lo, hi = np.array([-150.0, -50.0, -150.0]), np.array([150.0, 50.0, 150.0])  # the Blueprint's own block
+            sm = exp_props.get(comp["index"], {}).get("StaticMesh")
+            path = resolve_material_ref(sm.get("ref", 0)) if isinstance(sm, dict) else None
+            if path and path.startswith("/Game/") and (CONTENT_ROOT / f"{path[6:]}.uasset").exists():
+                sm_pos = np.array(load_static_mesh(CONTENT_ROOT / f"{path[6:]}.uasset")["positions"], dtype=np.float64)
+                lo, hi = sm_pos.min(axis=0), sm_pos.max(axis=0)
+            cm = get_world_transform(comp["index"])
+            for t in states or [[0, 0, 0]]:
+                shift = root_wm[:3, :3] @ np.array(t, dtype=np.float64)
+                for k in range(8):
+                    c = [hi[a] if k >> a & 1 else lo[a] for a in range(3)]
+                    pts.append(ue_to_engine_pos(*((cm @ np.array([*c, 1.0]))[:3] + shift)))
+        if pts:
+            platform_boxes.append((np.min(pts, axis=0), np.max(pts, axis=0)))
+
+    # Hazard zones (pits, spikes): the game expects them after every other actor
+    hazard_cards = []  # corners of the dark sheet that covers a pit
+    for ex in umap.exports:
+        props = exp_props.get(ex["index"], {})
+        if not umap.export_class_name(ex).startswith("BP_HazardZone") or "Box" not in props:
+            continue
+        # Time trial hazards only exist while their trial runs
+        if any("TrialObject" in str(c.get("name", "")) for c in props.get("InstanceComponents") or []):
+            continue
+        _, rot, _, wm = get_actor_pos_rot_scl(props)
+        # The map only stores what differs from the Blueprint's own box
+        b_pr = exp_props.get(props["Box"].get("ref", 0), {})
+        b_ext = b_pr.get("BoxExtent") or [50.0, 50.0, 50.0]
+        b_scl = b_pr.get("RelativeScale3D") or [5.0, 5.0, 1.0]
+        b_loc = b_pr.get("RelativeLocation") or [0.0, 0.0, 50.0]
+        pos = ue_to_engine_pos(*(wm @ np.array([*b_loc, 1.0]))[:3])
+        yaw = 0.0
+        if abs(rot[0]) < 1e-3 and abs(rot[2]) < 1e-3:
+            yaw = rot[1]
+            c, s = math.cos(-yaw), math.sin(-yaw)
+            unyaw = np.eye(4)
+            unyaw[:2, :2] = [[c, s], [-s, c]]
+            wm = unyaw @ wm
+        ext = world_box_extent(wm, b_ext, b_scl, min_xz=0.02, min_y=0.02)
+        ca, sa = abs(math.cos(yaw)), abs(math.sin(yaw))
+        reach = np.array([ca * ext[0] + sa * ext[2] + 2.0, 0.0, sa * ext[0] + ca * ext[2] + 2.0])
+        if max(ext[0], ext[2]) <= 60.0 and any(
+            (lo < np.array(pos) + reach + [0, 12.0, 0]).all() and (hi > np.array(pos) - reach - [0, 2.0, 0]).all()
+            for lo, hi in platform_boxes
+        ):
+            print(f"  {ex['object_name']}: left out, a moving platform crosses it")
+            continue
+        actors.append(make_actor_rec(23, 0, 0, -1, pos=pos, rot=(0.0, yaw, 0.0), extent=ext, tag="Hazard"))
+        # Zone-wide kill planes and wall-shaped hazards get no sheet
+        if not props.get("bHidden") and "Child" not in umap.export_class_name(ex) and max(ext[0], ext[2]) <= 60.0:
+            c, s = math.cos(yaw), math.sin(yaw)
+            hazard_cards.append([
+                (pos[0] + c * x * ext[0] + s * z * ext[2], pos[1] + ext[1], pos[2] - s * x * ext[0] + c * z * ext[2])
+                for x, z in ((-1, -1), (-1, 1), (1, 1), (1, -1))
+            ])
 
     # --- 4. Build Static World Chunks with Linear Vertex Lighting + Light Shafts ---
     mesh_cache: dict[str, dict | None] = {}
@@ -861,18 +970,22 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
             continue
         sm_ref = props.get("StaticMesh", {})
         ref_idx = sm_ref.get("ref", 0) if isinstance(sm_ref, dict) else 0
-        if ref_idx >= 0 or (-ref_idx - 1) >= len(umap.imports):
+        is_seat = ex["index"] in changed_seats
+        if is_seat and "StaticMesh" not in props:
+            mesh_name, sm_game = REST_CHAIR_MESH.rsplit("/", 1)[-1], REST_CHAIR_MESH
+        elif ref_idx >= 0 or (-ref_idx - 1) >= len(umap.imports):
             continue
-        imp = umap.imports[-ref_idx - 1]
-        if imp["object_name"] in SKIP_MESH_NAMES:
+        else:
+            imp = umap.imports[-ref_idx - 1]
+            mesh_name, sm_game = imp["object_name"], umap.resolve_index(imp["outer_index"])
+        if mesh_name in SKIP_MESH_NAMES:
             continue
-        sm_game = umap.resolve_index(imp["outer_index"])
         if sm_game.startswith("/Engine/"):
             continue
         outer_name = umap.resolve_index(ex["outer_index"]).split(".")[-1]
-        if outer_name.startswith(DYNAMIC_OWNER_PREFIXES):
+        if outer_name.startswith(DYNAMIC_OWNER_PREFIXES) and not is_seat:
             continue
-        if any(tok in imp["object_name"] or tok in outer_name for tok in ("Blocking", "Collision", "Trigger", "Debug", "LensFlare")):
+        if any(tok in mesh_name or tok in outer_name for tok in ("Blocking", "Collision", "Trigger", "Debug", "LensFlare")):
             continue
 
         mesh = get_mesh(sm_game)
@@ -887,12 +1000,18 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
 
         ov_mats = props.get("OverrideMaterials") or []
         inst_mats = list(mesh["materials"])
+        map_instances: set[str] = set()  # animated instances stored in the map, e.g. the Tower light bridge
         if isinstance(ov_mats, list):
+            # A component may override more slots than the mesh declares, and sections can use them
+            inst_mats += ["None"] * (len(ov_mats) - len(inst_mats))
             for mi, ov in enumerate(ov_mats):
-                if isinstance(ov, dict) and ov.get("ref", 0) < 0 and mi < len(inst_mats):
-                    o_idx = -ov["ref"] - 1
-                    if o_idx < len(umap.imports):
-                        inst_mats[mi] = umap.resolve_index(umap.imports[o_idx]["outer_index"])
+                ov_key = resolve_material_ref(ov.get("ref", 0)) if isinstance(ov, dict) else None
+                if ov_key:
+                    inst_mats[mi] = ov_key
+                    if ov["ref"] > 0:
+                        map_instances.add(ov_key)
+        # Slots left empty in the original would show the engine's default grid: use a neighbouring material
+        neighbour = next((m for m in inst_mats if int((mat_db.get(m) or {}).get("tex_id", -1)) >= 0), EMPTY_MESH_MATERIAL)
 
         p_ue = mesh["positions"].astype(np.float64)
         p_world_ue = (p_ue @ rot_scale.T) + wm[:3, 3]
@@ -918,11 +1037,14 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
 
         for mat_idx, first_idx, ntris, sec_col in mesh["sections"]:
             mkey = inst_mats[mat_idx] if mat_idx < len(inst_mats) else "Default"
+            if mkey not in mat_db and ntris > 0:
+                print(f"  {zone_name}: empty material slot on {actor_label(ex)} ({ntris} tris) -> {neighbour.rsplit('/', 1)[-1]}")
+                mkey = neighbour
             if "/FogCards/" in mkey or "TransDebug" in mkey:
                 continue
             mid = get_mat_id(mkey)
             mat_info = mat_list[mid]
-            is_solid = col_enabled and sec_col and mat_info["blend"] in (0, 1)
+            is_solid = col_enabled and sec_col and not is_seat and (mat_info["blend"] in (0, 1) or mkey in map_instances)
 
             for t in range(ntris):
                 i0 = int(indices[first_idx + t * 3 + 0])
@@ -1124,6 +1246,26 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
                 ns = (s + 1) % 4
                 ci.extend([base_v + s, base_v + ns, base_v + 4 + ns, base_v + s, base_v + 4 + ns, base_v + 4 + s])
                 ci.extend([base_v + 4 + s, base_v + 4 + ns, base_v + 8 + ns, base_v + 4 + s, base_v + 8 + ns, base_v + 8 + s])
+
+    if hazard_cards:
+        card_info = mat_db.get("M_FogCard_HazardBase") or {}
+        card_rgb = [lin_to_srgb_byte(x) for x in (card_info.get("color") or [0.0087, 0.0003, 0.0156])[:3]]
+        card_a = 216  # the material's fogStrength, 0.85
+        card_mid = len(mat_list)
+        mat_list.append({
+            "tex_id": -1, "blend": 2, "two_sided": 1,
+            "tint_lin": [1.0, 1.0, 1.0], "tint_a": card_a,
+            "tint_srgb": [*card_rgb, card_a],
+            "flags": 1, "uv_scroll_u": 0, "uv_scroll_v": 0,
+            "unlit": True, "world_aligned": False, "xyz_size_m": [1.0, 1.0, 1.0],
+        })
+        for card in hazard_cards:
+            mx, my, mz = (sum(p[k] for p in card) * 0.25 for k in range(3))
+            key = (int(math.floor(mx / CHUNK_SIZE)), int(math.floor(my / CHUNK_SIZE)), int(math.floor(mz / CHUNK_SIZE)), card_mid)
+            base_v = len(chunk_verts[key])
+            for p in card:
+                chunk_verts[key].append((*(float(x) for x in p), 0, 127, 0, 0, *card_rgb, card_a, 0.0, 0.0))
+            chunk_idxs[key].extend([base_v, base_v + 1, base_v + 2, base_v, base_v + 2, base_v + 3])
 
     # Merge tiny (< 16 tris) chunks into nearest same-material chunk within 24m
     by_mid_keys: dict[int, list] = defaultdict(list)

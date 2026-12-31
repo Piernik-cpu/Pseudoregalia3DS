@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import socket
 import struct
 import subprocess
@@ -512,6 +514,97 @@ def test_deploy_cia_fbi_mock() -> None:
             fbi_srv.close()
 
 
+FAKE_3DS_H = """#pragma once
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <string>
+typedef uint32_t u32; typedef uint64_t u64; typedef int32_t Result; typedef uint32_t Handle; typedef int FS_Archive;
+struct FakeArchive {
+    std::map<std::string, std::string> committed, working;
+    bool failWrites = false, failCommits = false;
+    int writes = 0, formats = 0;
+};
+inline FakeArchive gArc; inline bool gHomebrew = false; inline std::string gOpen;
+#define R_SUCCEEDED(r) ((r) >= 0)
+#define R_FAILED(r) ((r) < 0)
+enum { ARCHIVE_SAVEDATA, PATH_EMPTY, PATH_ASCII, FS_OPEN_READ = 1, FS_OPEN_WRITE = 2, FS_OPEN_CREATE = 4,
+       FS_WRITE_FLUSH, ARCHIVE_ACTION_COMMIT_SAVE_DATA };
+inline bool envIsHomebrew() { return gHomebrew; }
+inline const char* fsMakePath(int, const char* p) { return p; }
+inline Result FSUSER_OpenArchive(FS_Archive* a, int, const char*) { *a = 1; gArc.working = gArc.committed; return 0; }
+inline Result FSUSER_CloseArchive(FS_Archive) { gArc.working = gArc.committed; return 0; }
+inline Result FSUSER_FormatSaveData(int, const char*, u32, u32, u32, u32, u32, bool) { ++gArc.formats; return 0; }
+inline Result FSUSER_OpenFile(Handle* h, FS_Archive, const char* p, int fl, int) {
+    if (!(fl & FS_OPEN_CREATE) && !gArc.working.count(p)) return -1;
+    gArc.working[p]; gOpen = p; *h = 1; return 0;
+}
+inline Result FSUSER_DeleteFile(FS_Archive, const char* p) { return gArc.working.erase(p) ? 0 : -1; }
+inline Result FSUSER_ControlArchive(FS_Archive, int, void*, u32, void*, u32) {
+    if (gArc.failCommits) return -1;
+    gArc.committed = gArc.working; return 0;
+}
+inline Result FSFILE_Read(Handle, u32* n, u64, void* b, u32 len) {
+    const std::string& d = gArc.working[gOpen];
+    *n = d.size() < len ? (u32)d.size() : len; std::memcpy(b, d.data(), *n); return 0;
+}
+inline Result FSFILE_Write(Handle, u32* n, u64, const void* b, u32 len, int) {
+    ++gArc.writes;
+    if (gArc.failWrites) { *n = 0; return -1; }
+    gArc.working[gOpen].assign((const char*)b, len); *n = len; return 0;
+}
+inline Result FSFILE_Close(Handle) { return 0; }
+"""
+
+FAKE_LOGGER_H = """#pragma once
+#include <cstdint>
+enum class LogGameplayKind { LoadSlot, SaveSlot, EraseSlot };
+struct O3dsLogger {
+    static O3dsLogger& instance() { static O3dsLogger l; return l; }
+    void logAssetError(const char*, int32_t, const char*) {}
+    void logGameplay(LogGameplayKind, int32_t, int32_t, int32_t, const char*) {}
+};
+"""
+
+
+def test_save_system_host():
+    """Compile the real src/save_system.cpp for the host and exercise its failure paths."""
+    build = ROOT / "build"
+    build.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=build, prefix="save_test_") as td:
+        d = Path(td)
+        for name in ("save_system.cpp", "save_system.h", "progression.h"):
+            (d / name).write_text((ROOT / "src" / name).read_text())
+        (d / "test.cpp").write_text((ROOT / "tools/save_system_host_test.cpp").read_text())
+        actors = (ROOT / "src/actors.h").read_text()
+        flags = actors[actors.index("struct WorldFlags {"):]
+        flags = flags[:flags.index("\n};") + 3]
+        (d / "actors.h").write_text("#pragma once\n#include <cstddef>\n#include <cstdint>\nstruct Vec3 { float x, y, z; };\n" + flags + "\n")
+        (d / "3ds.h").write_text(FAKE_3DS_H)
+        (d / "o3ds_logger.h").write_text(FAKE_LOGGER_H)
+        (d / "sdmc:").mkdir()
+        script = "g++ -std=gnu++17 -Wall -I. test.cpp save_system.cpp -o t && ./t"
+        if shutil.which("g++"):
+            cmd = ["bash", "-c", f"cd '{d}' && {script}"]
+        else:
+            cmd = [str(ROOT / "tools/run-dkp.sh"), "bash", "-c", f"cd '{d.relative_to(ROOT)}' && {script}"]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_player_init_resets_state():
+    """Player::init() runs on respawn/teleport/zone change: a state flag it forgets survives into the next life."""
+    hdr = (ROOT / "src/player.h").read_text()
+    src = (ROOT / "src/player.cpp").read_text()
+    body = src[src.index("void Player::init("):]
+    body = body[:body.index("\n}")]
+    flags = re.findall(r"^    bool (\w+_) = ", hdr, re.M)
+    assert len(flags) > 15
+    derived = {"wallRideRight_"}  # only read while wallRiding_, which sets it
+    missing = [f for f in flags if f not in derived and f"{f} = " not in body]
+    assert not missing, f"Player::init() does not reset {missing}"
+
+
 def main() -> int:
     test_luma_packets()
     print("[PASS] test_luma_packets")
@@ -523,6 +616,10 @@ def main() -> int:
     print("[PASS] test_mock_remote_client_and_stream")
     test_deploy_cia_fbi_mock()
     print("[PASS] test_deploy_cia_fbi_mock")
+    test_player_init_resets_state()
+    print("[PASS] test_player_init_resets_state")
+    test_save_system_host()
+    print("[PASS] test_save_system_host")
     print("\nALL UNIT & MOCK INTEGRATION TESTS PASSED!")
     return 0
 

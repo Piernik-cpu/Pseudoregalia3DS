@@ -169,7 +169,12 @@ void Renderer::prepareFrame(const Zone& zone, const C3D_Mtx& view, const Vec3& c
     auto byMat = [](const VisCand& a, const VisCand& b) { return a.mat < b.mat; };
     std::sort(opNear.begin(), opNear.end(), byMat);
     std::sort(opFar.begin(), opFar.end(), byMat);
-    std::sort(trList.begin(), trList.end(), byMat);
+    // Light shafts (additive) go after the other see-through surfaces. The other way round, a real console sometimes
+    // draws the shaft and the next surface with each other's blend mode; the emulator does not show it.
+    std::sort(trList.begin(), trList.end(), [mats](const VisCand& a, const VisCand& b) {
+        const bool addA = (mats[a.mat].flags & 2u) != 0, addB = (mats[b.mat].flags & 2u) != 0;
+        return addA != addB ? addB : a.mat < b.mat;
+    });
 
     visibleOpaque_.reserve(opNear.size() + opFar.size());
     for (const VisCand& c : opNear) visibleOpaque_.push_back(c.idx);
@@ -246,6 +251,7 @@ void Renderer::renderEye(C3D_RenderTarget* target, const Zone& zone, const SkelM
     int lastFog = -1;
     int lastTexId = -32768;
 
+    constexpr float kLightShaftDepthBias = 0.00005f; // about 3 cm at 10 m
     auto bindMatState = [&](const P3ZMaterial& m) {
         bool forceFull = (debugMode_ == 3);
         bool unlit = (m.flags & 1u) != 0;
@@ -271,6 +277,8 @@ void Renderer::renderEye(C3D_RenderTarget* target, const Zone& zone, const SkelM
         int btype = additive ? 3 : (m.blendMode == 2 ? 2 : (m.blendMode == 1 ? 1 : 0));
         if (forceFull || btype != lastBlendType) {
             lastBlendType = btype;
+            // Light shafts lie exactly on some walls: pull them slightly forward so the two do not fight for depth
+            C3D_DepthMap(true, -1.0f, btype == 3 ? kLightShaftDepthBias : 0.0f);
             if (btype == 3) {
                 C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ONE, GPU_ZERO);
                 C3D_AlphaTest(false, GPU_GREATER, 0);
@@ -429,6 +437,7 @@ void Renderer::renderEye(C3D_RenderTarget* target, const Zone& zone, const SkelM
             C3D_SetBufInfo(const_cast<C3D_BufInfo*>(&c.bufInfo));
             C3D_DrawElements(GPU_TRIANGLES, (int)c.numIndices, C3D_UNSIGNED_SHORT, c.indices);
         }
+        C3D_DepthMap(true, -1.0f, 0.0f);
         actors.drawProps(view, uWorldMV_, uWorldUvOffset_, uWorldColorTint_, props, texCache, worldTime_, true);
         boss.drawOrbs(view, uWorldMV_, uWorldUvOffset_, uWorldColorTint_, props, texCache);
     }

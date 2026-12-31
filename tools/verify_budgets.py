@@ -35,6 +35,10 @@ def _ctrtool_cmd(*args: str) -> list[str]:
     return ["./tools/run-dkp.sh", "ctrtool", *args]
 
 
+# Props that draw world geometry: without a texture they show up as plain white blocks
+TEXTURED_PROPS = ("moving_block", "breakable_block", "locked_door", "stalactite", "chain_plane")
+
+
 def check_zones(assets_dir: Path) -> None:
     zones = sorted((assets_dir / "zones").glob("*.p3z"))
     assert len(zones) == 9, f"Expected 9 .p3z zones, found {len(zones)}"
@@ -50,10 +54,15 @@ def check_zones(assets_dir: Path) -> None:
         n_lt = hdr[-1]
         assert magic == b"P3Z1" and ver == 2, f"{zp.name}: bad header {magic} v{ver}"
         off = hdr_sz + n_mats * 16
+        mats = [struct.unpack_from("<hBB4B", data, hdr_sz + mi * 16) for mi in range(n_mats)]
+        white_tris = 0
         lin_bytes = 0
         max_uv = 0.0
         for _ in range(n_chunks):
             nv, ni = struct.unpack_from("<II", data, off + 44)
+            m = mats[struct.unpack_from("<H", data, off + 40)[0]]
+            if m[0] < 0 and m[1] == 0 and m[3:6] == (255, 255, 255):
+                white_tris += ni // 3
             voff = off + 52
             for vi in range(nv):
                 u, v = struct.unpack_from("<ff", data, voff + vi * 28 + 20)
@@ -62,6 +71,7 @@ def check_zones(assets_dir: Path) -> None:
             ib_aligned = ((ni * 2) + 3) & ~3
             lin_bytes += ((nv * 28 + 15) & ~15) + ((ib_aligned + 15) & ~15)
             off += 52 + nv * 28 + ib_aligned
+        assert white_tris == 0, f"{zp.name}: {white_tris} opaque triangles have no texture (they would be plain white)"
         assert max_uv <= 256.0, f"{zp.name}: max|UV|={max_uv:.2f} > 256.0"
 
         # colTris live in ZoneArena linear RAM (16-byte aligned)
@@ -102,6 +112,58 @@ def check_zones(assets_dir: Path) -> None:
         )
 
 
+def _zone_actors(path: Path) -> list[dict]:
+    data = path.read_bytes()
+    hdr = struct.unpack_from("<4sI4f5I12B5f2I", data, 0)
+    n_mats, n_chunks, n_col, n_bvh, n_act = hdr[6:11]
+    off = 84 + n_mats * 16
+    for _ in range(n_chunks):
+        nv, ni = struct.unpack_from("<II", data, off + 44)
+        off += 52 + nv * 28 + (((ni * 2) + 3) & ~3)
+    off += n_col * 52 + n_bvh * 32
+    out = []
+    for i in range(n_act):
+        a = off + i * 162
+        out.append({
+            "type": data[a],
+            "sub": data[a + 1],
+            "ip0": struct.unpack_from("<i", data, a + 90)[0],
+            "ip1": struct.unpack_from("<i", data, a + 94)[0],
+            "tag": data[a + 98:a + 130].split(b"\0")[0].decode("ascii", "replace"),
+            "param": data[a + 130:a + 162].split(b"\0")[0].decode("ascii", "replace"),
+        })
+    return out
+
+
+def check_progression(assets_dir: Path) -> None:
+    """The game must stay completable from placed actors alone (the Strong Eyes key is a spare)."""
+    zones = {p.stem.lower(): _zone_actors(p) for p in sorted((assets_dir / "zones").glob("*.p3z"))}
+    acts = [a for z in zones.values() for a in z]
+    keys = sum(a["type"] == 12 and a["sub"] == 1 for a in acts)
+    doors = sum(a["type"] == 4 for a in acts)
+    assert keys >= doors > 0, f"{keys} small keys for {doors} locked doors"
+    majors = sorted(a["ip0"] for a in acts if a["type"] == 12 and a["sub"] == 2)
+    assert majors == [1, 2, 3, 4, 5], f"Major keys {majors}"
+    # Readable notes: examine points hold a 1-based row of notes.bin. Must match NotesDB::isPlaced()
+    notes = {a["ip1"] - 1 for a in acts if a["type"] == 14 and a["sub"] == 2}
+    assert notes == {0, 3, 77, *range(5, 23)}, f"Placed lore notes changed: {sorted(notes)}"
+    for name, za in zones.items():
+        # Persistent bits: 56 per zone (WorldFlags::collectedMask)
+        persistent = sum(a["type"] in (3, 4, 9, 12, 19) for a in za)
+        assert persistent <= 56, f"{name}: {persistent} persistent actors > 56"
+        starts_missing = []
+        for a in za:
+            if a["type"] != 1:
+                continue
+            assert a["tag"].lower() in zones, f"{name}: link to unknown zone {a['tag']!r}"
+            tags = {b["tag"].lower() for b in zones[a["tag"].lower()] if b["type"] == 0}
+            if a["param"] and a["param"].lower() not in tags:
+                starts_missing.append(a["param"])
+        # The source data misspells this one; the target's default spawn is the same spot
+        assert set(starts_missing) <= {"chamberStart"}, f"{name}: missing start tags {starts_missing}"
+    print(f"=== Progression: {keys} small keys / {doors} locked doors, 5/5 major keys, {len(notes)} lore notes, zone links OK ===")
+
+
 def check_skels(assets_dir: Path) -> None:
     skels = sorted((assets_dir / "skel").glob("*.p3sk"))
     assert len(skels) >= 23, f"Expected >=23 .p3sk files, found {len(skels)}"
@@ -128,8 +190,9 @@ def check_props(assets_dir: Path) -> None:
     total = 0
     for pp in props:
         data = pp.read_bytes()
-        magic, ver, _tid, _bm, _fl, _nv, _ni = struct.unpack_from("<4sIhBBII", data, 0)
+        magic, ver, tid, _bm, _fl, _nv, _ni = struct.unpack_from("<4sIhBBII", data, 0)
         assert magic == b"P3SM" and ver == 1, f"{pp.name}: bad header"
+        assert tid >= 0 or pp.stem not in TEXTURED_PROPS, f"{pp.name}: no texture (it would be plain white)"
         total += len(data)
     print(f"=== Props: {len(props)}/27 ({total/1024:.1f} KB) [P3SM v1] ===")
 
@@ -250,6 +313,7 @@ def check_assets_dir(assets_dir: Path, require_manifest: bool = True, verify_crc
             f"bytes={info['total_bytes'] / (1024*1024):.2f} MiB crc32=0x{info['crc32']:08X} ==="
         )
     check_zones(assets_dir)
+    check_progression(assets_dir)
     check_skels(assets_dir)
     check_props(assets_dir)
     check_maps(assets_dir)

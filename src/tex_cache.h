@@ -43,10 +43,13 @@ private:
 
     bool loadFromRomfs(int16_t texId, Entry& out);
     void evictLRU();
+    void setFailed(int16_t texId, bool failed);
 
     Entry entries_[kMaxEntries];
     int16_t pendingIds_[kMaxEntries]{};
     size_t pendingCount_ = 0;
+    int16_t failedIds_[kMaxEntries]{}; // get() must not retry these every frame (SD access + log line)
+    size_t failedCount_ = 0;
     size_t vramCap_ = 0;
     size_t vramUsed_ = 0;
     uint32_t loadedCount_ = 0;

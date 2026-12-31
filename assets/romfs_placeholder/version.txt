@@ -1,2 +1,2 @@
-0.1.0-alpha.1
-Target: Old Nintendo 3DS (o3DS, 64MB)
+0.1.0-alpha.2
+Target: Old and New Nintendo 3DS

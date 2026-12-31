@@ -13,6 +13,7 @@ struct AnimClip {
     std::vector<P3ANBonePose> frames;
 
     bool load(const char* romfsPath);
+    bool loadFile(const char* assetPath);
     void clear() { numBones = 0; numFrames = 0; boneFlags.clear(); frames.clear(); }
 };
 
@@ -60,6 +61,8 @@ public:
     uint32_t totalTriangles() const { return totalTris_; }
 
 private:
+    bool loadFile(const char* assetPath);
+
     struct Batch {
         int16_t texId = -1;
         uint8_t paletteSize = 0;
