@@ -196,6 +196,15 @@ A tester ran `v0.1.0-alpha.1` on a New 3DS XL and sent logs and photos. The fixe
 
 The pack version is now `0.1.0-alpha.2`. An `0.1.0-alpha.1` pack still works, and the title screen suggests rebuilding it. The file format is unchanged; hazard zones use a new actor type placed after all existing ones, so saves are not affected.
 
+### Corrupted data from the Linux Asset Builder
+
+Found while comparing two asset packs built from the same game file; the tester did not report it.
+
+- **Cause.** `ooz`, which unpacks the game's files, copies memory in overlapping 8-byte steps. GCC's vectorizer merged some of them, so a few blocks came out wrong while the library still reported success. The release runner's compiler also targeted x86-64-v3 by default, so the Linux helpers needed a CPU with AVX2.
+- **Effect.** Of the game's 47,781 compressed blocks, the `v0.1.0-alpha.1` Linux builder got 40 wrong, in 35 files, including level meshes and enemy and spawn directions in the Upper Castle. The development machine's own copy of the library got 76 wrong, in 70 files.
+- **Fix.** `ooz` is built without vectorization or strict-aliasing assumptions, and all Linux helpers for baseline x86-64. The new library gets 0 blocks wrong and matches a build without any optimization.
+- **Check added.** `tools/test_ooz.py` unpacks `ooz`'s public test files and compares SHA-256 values that three codecs agree on. It fails on both old Linux libraries. CI runs it on Linux and Windows, and the Windows library passes.
+
 ### Known differences from the original
 
 - **38 pits have no hazard.** A switch or cut-down platform crosses them, and the port draws those platforms at a different size. Making these pits dangerous could leave a player stuck, so they stay walkable, as in alpha.1.
