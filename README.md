@@ -11,7 +11,7 @@ This is an entirely vibecoded (unfortunately) project aiming to port the Steam v
 
 ## Quick Install (Early Alpha Pre-Release — No Compiler Needed!)
 
-Prebuilt zero-copyright binaries are published on the [**v0.1.0-alpha.1 Pre-Release**](https://github.com/Piernik-cpu/Pseudoregalia3DS/releases/tag/v0.1.0-alpha.1) page:
+Prebuilt zero-copyright binaries are published on the [**v0.1.0-alpha.2 Pre-Release**](https://github.com/Piernik-cpu/Pseudoregalia3DS/releases/tag/v0.1.0-alpha.2) page:
 
 1. **Install the clean `~0.6 MB` app on your 3DS** (zero copyrighted game files inside — RomFS contains only `version.txt`):
    - **FBI QR Code:** Open **FBI → Remote Install → Scan QR Code** and scan `Pseudoregalia3DS_FBI_QR.png` from the release page, **or**
