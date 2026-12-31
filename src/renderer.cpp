@@ -169,7 +169,12 @@ void Renderer::prepareFrame(const Zone& zone, const C3D_Mtx& view, const Vec3& c
     auto byMat = [](const VisCand& a, const VisCand& b) { return a.mat < b.mat; };
     std::sort(opNear.begin(), opNear.end(), byMat);
     std::sort(opFar.begin(), opFar.end(), byMat);
-    std::sort(trList.begin(), trList.end(), byMat);
+    // Light shafts (additive) go after the other see-through surfaces. The other way round, a real console sometimes
+    // draws the shaft and the next surface with each other's blend mode; the emulator does not show it.
+    std::sort(trList.begin(), trList.end(), [mats](const VisCand& a, const VisCand& b) {
+        const bool addA = (mats[a.mat].flags & 2u) != 0, addB = (mats[b.mat].flags & 2u) != 0;
+        return addA != addB ? addB : a.mat < b.mat;
+    });
 
     visibleOpaque_.reserve(opNear.size() + opFar.size());
     for (const VisCand& c : opNear) visibleOpaque_.push_back(c.idx);
