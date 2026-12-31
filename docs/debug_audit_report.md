@@ -178,7 +178,7 @@ This build includes the changes approved after the first pass. The baseline comm
 
 ## 6. Tester report on a New 3DS XL
 
-A tester ran `v0.1.0-alpha.1` on a New 3DS XL and sent logs and photos. The fixes below were made after the audit above and are in `v0.1.0-alpha.2`. All checks in this section ran in Azahar with a separate copy of its data; what still needs a console is listed at the end.
+A tester ran `v0.1.0-alpha.1` on a New 3DS XL and sent logs and photos. The fixes below were made after the audit above and are in `v0.1.0-alpha.2`. The table lists the checks made in Azahar with a separate copy of its data. The final build was then tested on a real Old 3DS (below).
 
 | Issue | Cause | Status | Proof |
 |---|---|---|---|
@@ -191,6 +191,13 @@ A tester ran `v0.1.0-alpha.1` on a New 3DS XL and sent logs and photos. The fixe
 | Slower with 3D on | The game never asked for the New 3DS speed | The faster CPU mode is now requested | The log shows the mode as accepted. The real gain has not been measured |
 | Purple area and purple lines on the ground in the Underbelly | The original's magenta fog. The area is 32 to 78 m away, seen through a doorway; the walls around it are 7 to 11 m away. Fog colour, density and distances match the original map | Not a bug, unchanged | Distances measured in the room of the photo |
 | Log says "Target: Old Nintendo 3DS" | Fixed text in `version.txt` | Fixed | Log checked |
+
+### Found on the console
+
+| Issue | Cause | Status | Proof on a real Old 3DS |
+|---|---|---|---|
+| The dark surface of a pit sometimes flashed bright. New in this build, never published | When a light shaft was drawn just before that surface, the two sometimes got each other's blend mode. The emulator never shows it. The reason inside the GPU is not known: waiting for the GPU to finish between the two draws does not help, but changing the order does | Fixed. Light shafts are drawn after the other see-through surfaces | With the "full state reset" debug mode, which makes it frequent: 18 of 23 captures wrong before, 0 of 20 after. Normal mode: 5 of 149 before, 0 of 20 after |
+| Rest chairs looked like a large beige block | They used the wrong model, a throne 2.6 m tall | Fixed with a rebuilt asset pack: the original wooden stool, plus the hay bales, checkered stool and hidden seat that some maps set | Seen in three zones. Collision and all other actors are unchanged |
 
 ### Asset pack version
 
@@ -205,6 +212,18 @@ Found while comparing two asset packs built from the same game file; the tester 
 - **Fix.** `ooz` is built without vectorization or strict-aliasing assumptions, and all Linux helpers for baseline x86-64. The new library gets 0 blocks wrong and matches a build without any optimization.
 - **Check added.** `tools/test_ooz.py` unpacks `ooz`'s public test files and compares SHA-256 values that three codecs agree on. It fails on both old Linux libraries. CI runs it on Linux and Windows, and the Windows library passes.
 
+### Real Old 3DS on the release build
+
+The CIA came from the CI build of commit `6dfe65d` and ran with a new asset pack and the 3D slider at maximum.
+
+- **`test_o3ds_hw.py --suite all`:** passes, including the strict performance audit. The 95th percentile frame time was 17.5 to 29.3 ms across the 9 zones (limit 33.4 ms).
+- **Pits:** walking off each of the 4 sides of the white block returns to the block. One fall costs half a heart.
+- **Ramps:** 0 falling samples of 648. A jump still shows the jump and fall animations.
+- **Window light:** no flicker in 12 captures while turning the camera next to the window. This was checked on a test build with the same drawing code.
+- **All 9 zones twice:** each zone has the same free linear memory in both passes. Free VRAM and application memory settle in the first pass and stay constant in the second.
+- **Closing the game:** on an earlier test build with the same exit code, the user saw no crash after a remote quit during play.
+- Remote screenshots sometimes time out, as in section 4. This affects only the test tool.
+
 ### Known differences from the original
 
 - **38 pits have no hazard.** A switch or cut-down platform crosses them, and the port draws those platforms at a different size. Making these pits dangerous could leave a player stuck, so they stay walkable, as in alpha.1.
@@ -213,5 +232,7 @@ Found while comparing two asset packs built from the same game file; the tester 
 
 ### Not verified
 
-- Every item above on a real console, and the performance on a real New 3DS.
+- Everything on a real New 3DS: the C-stick, the faster CPU mode, performance and the exit crash on the tester's own console.
+- Closing the game on a console with an SD card as slow as the tester's.
+- The Windows Asset Builder on a real Windows PC. Its automated tests pass.
 - With SD writes delayed by 12 s each and a zone load in progress, the last log line was not written within 60 s. The emulator reported no error.
