@@ -65,7 +65,7 @@ extract:
 		fi; \
 		git -C build/third_party/ooz checkout --quiet $(OOZ_COMMIT); \
 		cp tools/ooz_compat/stdafx.h build/third_party/ooz/stdafx.h; \
-		$(DKP) g++ -shared -fPIC -O3 -msse2 -Wno-write-strings -Wno-unused-result -Ibuild/third_party/ooz tools/ooz_wrapper.cpp build/third_party/ooz/bitknit.cpp build/third_party/ooz/lzna.cpp -o tools/bin/libooz.so; \
+		$(DKP) g++ -shared -fPIC -O3 -march=x86-64 -mtune=generic -fno-strict-aliasing -fno-tree-vectorize -Wno-write-strings -Wno-unused-result -Ibuild/third_party/ooz tools/ooz_wrapper.cpp build/third_party/ooz/bitknit.cpp build/third_party/ooz/lzna.cpp -o tools/bin/libooz.so; \
 	fi
 	python3 tools/pak_extract.py $(if $(PAK),--pak "$(PAK)")
 	python3 tools/audit_assets.py
