@@ -102,6 +102,58 @@ def check_zones(assets_dir: Path) -> None:
         )
 
 
+def _zone_actors(path: Path) -> list[dict]:
+    data = path.read_bytes()
+    hdr = struct.unpack_from("<4sI4f5I12B5f2I", data, 0)
+    n_mats, n_chunks, n_col, n_bvh, n_act = hdr[6:11]
+    off = 84 + n_mats * 16
+    for _ in range(n_chunks):
+        nv, ni = struct.unpack_from("<II", data, off + 44)
+        off += 52 + nv * 28 + (((ni * 2) + 3) & ~3)
+    off += n_col * 52 + n_bvh * 32
+    out = []
+    for i in range(n_act):
+        a = off + i * 162
+        out.append({
+            "type": data[a],
+            "sub": data[a + 1],
+            "ip0": struct.unpack_from("<i", data, a + 90)[0],
+            "ip1": struct.unpack_from("<i", data, a + 94)[0],
+            "tag": data[a + 98:a + 130].split(b"\0")[0].decode("ascii", "replace"),
+            "param": data[a + 130:a + 162].split(b"\0")[0].decode("ascii", "replace"),
+        })
+    return out
+
+
+def check_progression(assets_dir: Path) -> None:
+    """The game must stay completable from placed actors alone (the Strong Eyes key is a spare)."""
+    zones = {p.stem.lower(): _zone_actors(p) for p in sorted((assets_dir / "zones").glob("*.p3z"))}
+    acts = [a for z in zones.values() for a in z]
+    keys = sum(a["type"] == 12 and a["sub"] == 1 for a in acts)
+    doors = sum(a["type"] == 4 for a in acts)
+    assert keys >= doors > 0, f"{keys} small keys for {doors} locked doors"
+    majors = sorted(a["ip0"] for a in acts if a["type"] == 12 and a["sub"] == 2)
+    assert majors == [1, 2, 3, 4, 5], f"Major keys {majors}"
+    # Readable notes: examine points hold a 1-based row of notes.bin. Must match NotesDB::isPlaced()
+    notes = {a["ip1"] - 1 for a in acts if a["type"] == 14 and a["sub"] == 2}
+    assert notes == {0, 3, 77, *range(5, 23)}, f"Placed lore notes changed: {sorted(notes)}"
+    for name, za in zones.items():
+        # Persistent bits: 56 per zone (WorldFlags::collectedMask)
+        persistent = sum(a["type"] in (3, 4, 9, 12, 19) for a in za)
+        assert persistent <= 56, f"{name}: {persistent} persistent actors > 56"
+        starts_missing = []
+        for a in za:
+            if a["type"] != 1:
+                continue
+            assert a["tag"].lower() in zones, f"{name}: link to unknown zone {a['tag']!r}"
+            tags = {b["tag"].lower() for b in zones[a["tag"].lower()] if b["type"] == 0}
+            if a["param"] and a["param"].lower() not in tags:
+                starts_missing.append(a["param"])
+        # The source data misspells this one; the target's default spawn is the same spot
+        assert set(starts_missing) <= {"chamberStart"}, f"{name}: missing start tags {starts_missing}"
+    print(f"=== Progression: {keys} small keys / {doors} locked doors, 5/5 major keys, {len(notes)} lore notes, zone links OK ===")
+
+
 def check_skels(assets_dir: Path) -> None:
     skels = sorted((assets_dir / "skel").glob("*.p3sk"))
     assert len(skels) >= 23, f"Expected >=23 .p3sk files, found {len(skels)}"
@@ -250,6 +302,7 @@ def check_assets_dir(assets_dir: Path, require_manifest: bool = True, verify_crc
             f"bytes={info['total_bytes'] / (1024*1024):.2f} MiB crc32=0x{info['crc32']:08X} ==="
         )
     check_zones(assets_dir)
+    check_progression(assets_dir)
     check_skels(assets_dir)
     check_props(assets_dir)
     check_maps(assets_dir)

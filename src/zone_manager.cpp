@@ -137,6 +137,7 @@ bool ZoneManager::transitionTo(const char* name, const char* startTag,
     actors.loadFromZone(zone_, curZoneIdx_, flags, texCache, spawnPos);
     enemies.loadFromZone(zone_, texCache);
     keeper.loadFromZone(zone_, keeperDefeated, texCache);
+    if (idx == 0 && keeperDefeated) actors.restoreKeeperKey(flags, keeper.pos());
     boss.loadFromZone(zone_, princessDefeated, texCache);
     mapUI.loadZoneMap(kZones[idx].name, curZoneIdx_);
     audio.loadBossBank(idx == 0 ? 1 : (idx == 8 ? 2 : 0));

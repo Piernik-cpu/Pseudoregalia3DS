@@ -3,6 +3,32 @@
 #include <cstdio>
 #include <cstring>
 
+namespace {
+// "[#cf2525](tower)" -> "tower": the bitmap font has no inline colours
+void stripColorTags(char* s, size_t cap) {
+    s[cap - 1] = '\0';
+    char* out = s;
+    bool inTag = false;
+    for (const char* p = s; *p;) {
+        if (p[0] == '[' && p[1] == '#') {
+            const char* open = std::strstr(p, "](");
+            if (open) {
+                p = open + 2;
+                inTag = true;
+                continue;
+            }
+        }
+        if (inTag && *p == ')') {
+            inTag = false;
+            ++p;
+            continue;
+        }
+        *out++ = *p++;
+    }
+    *out = '\0';
+}
+} // namespace
+
 bool NotesDB::load(const char* assetPath) {
     char fullPath[128];
     AssetPath::resolve(assetPath, fullPath, sizeof(fullPath));
@@ -25,5 +51,6 @@ bool NotesDB::load(const char* assetPath) {
         return false;
     }
     std::fclose(f);
+    for (LoreNote& n : notes_) stripColorTags(n.text, sizeof(n.text));
     return true;
 }

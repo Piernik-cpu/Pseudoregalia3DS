@@ -30,7 +30,8 @@ void Player::init(const Vec3& spawnPos, float spawnYaw) {
     coyoteTimer_ = jumpBufferTimer_ = jumpCurveTimer_ = 0.0f;
     jumpCurveActive_ = false;
     landAnimTimer_ = hardLandTimer_ = peakFallSpeed_ = hitstopTimer_ = 0.0f;
-    skidTimer_ = ultraWindowTimer_ = afterimageTimer_ = 0.0f;
+    stepTimer_ = skidTimer_ = ultraWindowTimer_ = afterimageTimer_ = 0.0f;
+    skidPrevDir_ = slideDir_ = {0.0f, 0.0f, 1.0f};
     ultrahopActive_ = false;
     sliding_ = false; slideTimer_ = 0.0f; longJumping_ = false;
     crouching_ = false; backflipping_ = false;
@@ -39,11 +40,13 @@ void Player::init(const Vec3& spawnPos, float spawnYaw) {
     wallRiding_ = false; wallRideTimer_ = 0.0f; wallClingsLeft_ = 5;
     ledgeGrabbing_ = false; ledgeJumpTimer_ = 0.0f; ledgeHoldTimer_ = 0.0f;
     ledgeTopPos_ = {0.0f, 0.0f, 0.0f};
-    onPole_ = false; poleCooldown_ = 0.0f;
+    mantling_ = false; mantleTimer_ = 0.0f; mantleDur_ = 0.22f;
+    mantleStart_ = mantleEnd_ = {0.0f, 0.0f, 0.0f};
+    onPole_ = false; poleCooldown_ = 0.0f; climbSfxTimer_ = 0.0f;
     stuckTimer_ = 0.0f; stuckAnchor_ = spawnPos; safePosCheckTimer_ = 0.0f;
     comboStep_ = 0; attackTimer_ = comboWindowTimer_ = chargeHoldTimer_ = 0.0f;
     chargeReadyFired_ = false; strikebreakSwing_ = false; wasAttackHeld_ = false;
-    weapon_.active = false; throwAnimTimer_ = 0.0f;
+    weapon_ = ThrownWeapon{}; throwAnimTimer_ = 0.0f;
     healTimer_ = healStepTimer_ = hurtInvulnTimer_ = knockbackTimer_ = 0.0f;
     currentRoomId_ = -1;
     animState_ = PlayerAnimState::Idle;

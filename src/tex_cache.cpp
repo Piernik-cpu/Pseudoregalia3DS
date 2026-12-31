@@ -21,6 +21,7 @@ bool TexCache::init(size_t vramCapBytes) {
     lastFlushCount_ = 0;
     frameCounter_ = 0;
     pendingCount_ = 0;
+    failedCount_ = 0;
     whiteTexReady_ = false;
     for (size_t i = 0; i < kMaxEntries; ++i) {
         entries_[i] = Entry{};
@@ -184,7 +185,9 @@ bool TexCache::preload(int16_t texId, bool pinEntry) {
 
     for (size_t i = 0; i < kMaxEntries; ++i) {
         if (!entries_[i].loaded) {
-            if (loadFromRomfs(texId, entries_[i])) {
+            bool ok = loadFromRomfs(texId, entries_[i]);
+            setFailed(texId, !ok);
+            if (ok) {
                 entries_[i].lastUsedFrame = frameCounter_;
                 entries_[i].pinned = pinEntry;
                 return true;
@@ -193,6 +196,16 @@ bool TexCache::preload(int16_t texId, bool pinEntry) {
         }
     }
     return false;
+}
+
+// An explicit preload() (zone or outfit load) still retries a failed texture
+void TexCache::setFailed(int16_t texId, bool failed) {
+    for (size_t i = 0; i < failedCount_; ++i) {
+        if (failedIds_[i] != texId) continue;
+        if (!failed) failedIds_[i] = failedIds_[--failedCount_];
+        return;
+    }
+    if (failed && failedCount_ < kMaxEntries) failedIds_[failedCount_++] = texId;
 }
 
 void TexCache::pin(int16_t texId) {
@@ -243,6 +256,9 @@ C3D_Tex* TexCache::get(int16_t texId) {
         }
     }
 
+    for (size_t i = 0; i < failedCount_; ++i) {
+        if (failedIds_[i] == texId) return nullptr;
+    }
     // Never call Tex3DS_TextureImportStdio inside C3D_FrameBegin..C3D_FrameEnd; defer until pre-frame
     for (size_t i = 0; i < pendingCount_; ++i) {
         if (pendingIds_[i] == texId) return nullptr;

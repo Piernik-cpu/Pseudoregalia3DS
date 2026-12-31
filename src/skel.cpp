@@ -11,7 +11,23 @@ namespace {
 char sSkelIoBuf[65536];
 } // namespace
 
+namespace {
+// Far above any converted asset; a damaged header must not turn into a huge allocation (abort without exceptions)
+constexpr uint32_t kMaxBones = 256;
+constexpr uint32_t kMaxAnimFrames = 4096;
+constexpr uint32_t kMaxBatches = 256;
+constexpr uint32_t kMaxPaletteSize = 20;
+constexpr uint32_t kMaxBatchElems = 1u << 20;
+} // namespace
+
 bool AnimClip::load(const char* assetPath) {
+    clear();
+    if (loadFile(assetPath)) return true;
+    clear();
+    return false;
+}
+
+bool AnimClip::loadFile(const char* assetPath) {
     char fullPath[128];
     AssetPath::resolve(assetPath, fullPath, sizeof(fullPath));
     FILE* f = std::fopen(fullPath, "rb");
@@ -21,7 +37,8 @@ bool AnimClip::load(const char* assetPath) {
     }
     std::setvbuf(f, sSkelIoBuf, _IOFBF, sizeof(sSkelIoBuf));
     P3ANHeader hdr{};
-    if (std::fread(&hdr, sizeof(hdr), 1, f) != 1 || std::memcmp(hdr.magic, "P3AN", 4) != 0) {
+    if (std::fread(&hdr, sizeof(hdr), 1, f) != 1 || std::memcmp(hdr.magic, "P3AN", 4) != 0 ||
+        hdr.numBones > kMaxBones || hdr.numFrames > kMaxAnimFrames) {
         std::fclose(f);
         O3dsLogger::instance().logAssetError("AnimClip::hdr", 2, fullPath);
         return false;
@@ -54,6 +71,12 @@ bool AnimClip::load(const char* assetPath) {
 
 bool SkelMesh::load(const char* assetPath) {
     shutdown();
+    if (loadFile(assetPath)) return true;
+    shutdown(); // never keep a half-read mesh: isLoaded() would report it as usable
+    return false;
+}
+
+bool SkelMesh::loadFile(const char* assetPath) {
     char fullPath[128];
     AssetPath::resolve(assetPath, fullPath, sizeof(fullPath));
     FILE* f = std::fopen(fullPath, "rb");
@@ -64,7 +87,8 @@ bool SkelMesh::load(const char* assetPath) {
     std::setvbuf(f, sSkelIoBuf, _IOFBF, sizeof(sSkelIoBuf));
 
     P3SKHeader hdr{};
-    if (std::fread(&hdr, sizeof(hdr), 1, f) != 1 || std::memcmp(hdr.magic, "P3SK", 4) != 0) {
+    if (std::fread(&hdr, sizeof(hdr), 1, f) != 1 || std::memcmp(hdr.magic, "P3SK", 4) != 0 ||
+        hdr.numBones > kMaxBones || hdr.numBatches > kMaxBatches) {
         std::fclose(f);
         O3dsLogger::instance().logAssetError("SkelMesh::hdr", 2, fullPath);
         return false;
@@ -91,7 +115,8 @@ bool SkelMesh::load(const char* assetPath) {
     totalTris_ = 0;
     for (uint32_t i = 0; i < hdr.numBatches; ++i) {
         P3SKBatchHeader bh{};
-        if (std::fread(&bh, sizeof(bh), 1, f) != 1) {
+        if (std::fread(&bh, sizeof(bh), 1, f) != 1 || bh.paletteSize > kMaxPaletteSize ||
+            bh.numVertices > kMaxBatchElems || bh.numIndices > kMaxBatchElems) {
             std::fclose(f);
             O3dsLogger::instance().logAssetError("SkelMesh::bh", 4, fullPath);
             return false;

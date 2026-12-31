@@ -2,6 +2,7 @@ TARGET := Pseudoregalia3DS
 TITLE_ID := 000400000F5E0D00
 DKP ?= ./tools/run-dkp.sh
 EMBED_ROMFS ?= 0
+OOZ_COMMIT ?= 05038060aa68f9187ae9923b2388ca8db40e58d1
 PYCGFX_COMMIT ?= 6c2e0cd53a5f4c3265b9aa9a1f30806f8291116e
 HOST_CXX := $(shell command -v g++ 2>/dev/null)
 
@@ -17,6 +18,10 @@ else
 ACTIVE_ROMFS_DIR := $(CLEAN_ROMFS_DIR)
 ROMFS_DEPS := $(CLEAN_ROMFS_DIR)/version.txt
 endif
+
+# Changes only when EMBED_ROMFS changes, so switching modes always repacks the CIA/3DSX
+ROMFS_MODE_STAMP := $(BUILD_DIR)/romfs_mode.stamp
+$(shell mkdir -p $(BUILD_DIR); [ "$$(cat $(ROMFS_MODE_STAMP) 2>/dev/null)" = "$(EMBED_ROMFS)" ] || echo "$(EMBED_ROMFS)" > $(ROMFS_MODE_STAMP))
 
 PYTHON_BUILD := $(if $(wildcard build/venv/bin/python3),build/venv/bin/python3,python3)
 
@@ -54,8 +59,9 @@ extract:
 	@if [ ! -f tools/bin/libooz.so ]; then \
 		mkdir -p build/third_party tools/bin; \
 		if [ ! -d build/third_party/ooz ]; then \
-			git clone --depth 1 https://github.com/powzix/ooz.git build/third_party/ooz; \
+			git clone https://github.com/powzix/ooz.git build/third_party/ooz; \
 		fi; \
+		git -C build/third_party/ooz checkout --quiet $(OOZ_COMMIT); \
 		cp tools/ooz_compat/stdafx.h build/third_party/ooz/stdafx.h; \
 		$(DKP) g++ -shared -fPIC -O3 -msse2 -Wno-write-strings -Wno-unused-result -Ibuild/third_party/ooz tools/ooz_wrapper.cpp build/third_party/ooz/bitknit.cpp build/third_party/ooz/lzna.cpp -o tools/bin/libooz.so; \
 	fi
@@ -127,10 +133,10 @@ $(BUILD_DIR)/$(TARGET).elf: $(CPP_OBJS) $(SHBIN_OBJS)
 $(BUILD_DIR)/$(TARGET)_stripped.elf: $(BUILD_DIR)/$(TARGET).elf
 	$(DKP) arm-none-eabi-strip -o $@ $<
 
-$(BUILD_DIR)/$(TARGET).3dsx: $(BUILD_DIR)/$(TARGET).elf build/icon.bin $(ROMFS_DEPS)
+$(BUILD_DIR)/$(TARGET).3dsx: $(BUILD_DIR)/$(TARGET).elf build/icon.bin $(ROMFS_DEPS) $(ROMFS_MODE_STAMP)
 	$(DKP) 3dsxtool $< $@ --smdh=build/icon.bin --romfs=$(ACTIVE_ROMFS_DIR)
 
-$(DIST_DIR)/$(TARGET).cia: $(BUILD_DIR)/$(TARGET)_stripped.elf meta/pseudoregalia.rsf build/icon.bin build/banner.bin $(ROMFS_DEPS)
+$(DIST_DIR)/$(TARGET).cia: $(BUILD_DIR)/$(TARGET)_stripped.elf meta/pseudoregalia.rsf build/icon.bin build/banner.bin $(ROMFS_DEPS) $(ROMFS_MODE_STAMP)
 	@mkdir -p $(DIST_DIR)
 	$(DKP) makerom -f cia -o $@ -rsf meta/pseudoregalia.rsf -elf $< -icon build/icon.bin -banner build/banner.bin -DROMFS_ROOT=$(ACTIVE_ROMFS_DIR)
 

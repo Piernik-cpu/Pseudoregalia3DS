@@ -146,8 +146,13 @@ const char* animName(PlayerAnimState s) {
     }
 }
 
+// C3D_FrameSync() only waits for vblank. C3D_FrameBegin() also waits until the GPU finished the last frame.
+void waitGpuIdle() {
+    if (C3D_FrameBegin(0)) C3D_FrameEnd(0);
+}
+
 bool loadSybilOutfit(SkelMesh& sybil, TexCache& texCache, int outfitIdx, uint8_t pantsToggle) {
-    C3D_FrameSync();
+    waitGpuIdle(); // sybil.load() frees the vertex buffers the last frame was drawn from
     texCache.unpinAll();
     // "Give Sybil Pants" visibly equips Big Pants mesh (outfit_4) when Basic Vest (0) is selected
     int meshIdx = (pantsToggle != 0 && outfitIdx == 0) ? 4 : std::clamp(outfitIdx, 0, 11);
@@ -176,7 +181,7 @@ int countBits(uint32_t mask) {
 int countFoundNotes(const GameProgression& prog, int total) {
     int c = 0;
     for (int i = 0; i < total; ++i) {
-        if (prog.hasNote(i)) ++c;
+        if (prog.hasNote(i) && NotesDB::isPlaced(i)) ++c;
     }
     return c;
 }
@@ -597,21 +602,25 @@ int main(int argc, char* argv[]) {
         }
     };
 
-    auto writeCurrentSave = [&]() {
+    auto writeCurrentSave = [&]() -> bool {
         SaveSlotData sd{};
         sd.zoneIdx = (uint8_t)zoneMgr.currentZoneIndex();
         sd.activeOutfit = (uint8_t)activeOutfit;
         sd.bossKeeperDefeated = bossKeeperDefeated ? 1 : 0;
         sd.bossPrincessDefeated = bossPrincessDefeated ? 1 : 0;
-        sd.respawnPos[0] = player.feetPos().x;
-        sd.respawnPos[1] = player.feetPos().y;
-        sd.respawnPos[2] = player.feetPos().z;
+        // Saving in midair could reload over a pit: use the last solid floor instead
+        const Vec3& savePos = player.grounded() ? player.feetPos() : player.lastSafePos();
+        sd.respawnPos[0] = savePos.x;
+        sd.respawnPos[1] = savePos.y;
+        sd.respawnPos[2] = savePos.z;
         sd.respawnYaw = player.yaw();
         sd.playTimeSec = playTimeSec;
         sd.prog = prog;
         sd.flags = flags;
-        saveSys.saveSlot(activeSlot, sd);
+        bool ok = saveSys.saveSlot(activeSlot, sd);
+        if (!ok) actors.setToast("Save Failed! Check SD card space", 4.0f);
         resetFrameTimers();
+        return ok;
     };
 
     // Authentic 3.0s delayed Title Screen music autoplay
@@ -673,6 +682,25 @@ int main(int argc, char* argv[]) {
         zoneFadeInTimer = 0.25f;
         return ok;
     };
+    // A zone that cannot be loaded leaves nothing to play in: go back to the title with a message
+    auto abortToTitle = [&](const char* notice) {
+        appState = AppState::TitleScreen;
+        inGameActive = false;
+        loadedPreviewOutfit = -1;
+        titleYaw = 0.0f;
+        menus.resetTitle(notice);
+        audio.loadBossBank(0);
+        audio.startBGMDelayed("audio/bgm_title.p3adpcm", 3.0f);
+    };
+    constexpr const char* kZoneLoadError = "Area data missing or damaged. Reinstall assets.";
+    // Button presses not yet seen by a 60 Hz tick (some frames run no tick at all)
+    PlayerInput edges{};
+    bool edgeRecenter = false, edgeToggleFP = false;
+    bool clearSaveFailed = false;
+    auto clearInputEdges = [&]() {
+        edges = PlayerInput{};
+        edgeRecenter = edgeToggleFP = false;
+    };
     float fps = 0.0f;
     u32 fcount = 0;
     u64 fpsMs = prevMs;
@@ -687,6 +715,15 @@ int main(int argc, char* argv[]) {
     uint32_t cachedLinFreeKB = uint32_t(linearSpaceFree() / 1024);
     uint32_t cachedVramFreeKB = uint32_t(vramSpaceFree() / 1024);
     bool memRefreshNeeded = false;
+    // Frame recording expects a report even for loop iterations that draw nothing
+    auto skipRecFrame = [&](bool recStepping) {
+        if (!recStepping) return;
+        remote.recOnFrameSkipped(osGet3DSliderState(), frameIdx, uint8_t(appState),
+                                 uint8_t(zoneMgr.currentZoneIndex()),
+                                 int16_t(player.currentRoomId()),
+                                 uint16_t(std::clamp(int(fps * 10.0f), 0, 9999)));
+        resetFrameTimers();
+    };
 
     while (aptMainLoop()) {
         u64 tLoopStart = svcGetSystemTick();
@@ -742,12 +779,7 @@ int main(int argc, char* argv[]) {
                     if (rcmd.outfitsMask >= 0) prog.unlockedOutfitsMask = uint16_t(rcmd.outfitsMask);
                     break;
                 case O3dsRemote::PendingCommand::ReturnTitle:
-                    appState = AppState::TitleScreen;
-                    inGameActive = false;
-                    loadedPreviewOutfit = -1;
-                    titleYaw = 0.0f;
-                    audio.loadBossBank(0);
-                    audio.startBGMDelayed("audio/bgm_title.p3adpcm", 3.0f);
+                    abortToTitle(nullptr);
                     memRefreshNeeded = true;
                     resetFrameTimers();
                     break;
@@ -766,6 +798,7 @@ int main(int argc, char* argv[]) {
                         player.updateCurrentRoom(zoneMgr.zone(), prog, zoneMgr.currentZoneIndex());
                         cam.init(tyaw);
                         actors.resetTransitionAnchor(player.feetPos());
+                        clearInputEdges();
                         prevRoomId = -1;
                     }
                     break;
@@ -789,10 +822,14 @@ int main(int argc, char* argv[]) {
                         }
                         logger.logGameplay(LogGameplayKind::ZoneWarp, zoneMgr.currentZoneIndex(), rcmd.zoneIdx, 0,
                                            ZoneManager::zoneName(rcmd.zoneIdx));
-                        doZoneTransition(ZoneManager::zoneName(rcmd.zoneIdx), rcmd.startTag);
+                        if (doZoneTransition(ZoneManager::zoneName(rcmd.zoneIdx), rcmd.startTag)) {
+                            appState = AppState::Playing;
+                        } else {
+                            abortToTitle(kZoneLoadError);
+                        }
+                        clearInputEdges();
                         prevRoomId = -1;
                         memRefreshNeeded = true;
-                        appState = AppState::Playing;
                     }
                     break;
                 default:
@@ -845,8 +882,10 @@ int main(int argc, char* argv[]) {
 
         // --- Non-Playing States (Title / FileSelect / Pause / Popup / Ending / Credits / ThankYou) ---
         if (appState != AppState::Playing) {
+            clearInputEdges();
             bool wasAttirePreview = menus.attirePreviewActive(appState);
 
+            menus.setInGame(inGameActive);
             MenuAction mact = menus.update(appState, kDown, kHeld, touchDown, touch.px, touch.py,
                                            prog, settings, saveSys, notes, activeOutfit, dt);
             if (appState == AppState::FileSelect && (kDown & KEY_A)) {
@@ -890,15 +929,27 @@ int main(int argc, char* argv[]) {
                 accum = 0.0f;
             }
             if (mact.saveNow && inGameActive) {
-                writeCurrentSave();
-                actors.setToast("Game Saved!", 2.0f);
+                if (writeCurrentSave()) actors.setToast("Game Saved!", 2.0f);
                 prevMs = osGetTime();
                 prevFrameTick = svcGetSystemTick();
                 accum = 0.0f;
             }
+            if (mact.warpZone >= 0 && inGameActive) { // Debug menu
+                logger.logGameplay(LogGameplayKind::ZoneWarp, zoneMgr.currentZoneIndex(), mact.warpZone, 0,
+                                   ZoneManager::zoneName(mact.warpZone));
+                if (doZoneTransition(ZoneManager::zoneName(mact.warpZone), "")) {
+                    appState = AppState::Playing;
+                } else {
+                    abortToTitle(kZoneLoadError);
+                }
+                prevRoomId = -1;
+                memRefreshNeeded = true;
+            }
             if (mact.returnToTitle) {
                 inGameActive = false;
                 loadedPreviewOutfit = -1;
+                menus.resetTitle(clearSaveFailed ? "Save Failed! The clear was not stored." : nullptr);
+                clearSaveFailed = false;
                 audio.loadBossBank(0);
                 audio.startBGMDelayed("audio/bgm_title.p3adpcm", 3.0f);
             }
@@ -915,25 +966,41 @@ int main(int argc, char* argv[]) {
                 }
                 if (!inGameActive) {
                     appState = AppState::TitleScreen;
+                    menus.resetTitle();
                 }
             }
-            if (mact.startNewOrLoadSlot && arenaOk) {
-                activeSlot = mact.slotIndex;
+            if (mact.startNewOrLoadSlot && !arenaOk) {
+                abortToTitle("Not enough memory to start the game.");
+            } else if (mact.startNewOrLoadSlot) {
                 SaveSlotData sd{};
-                if (saveSys.loadSlot(activeSlot, sd) && sd.used) {
+                SaveReadStatus slotStatus = SaveReadStatus::Missing;
+                bool slotOk = saveSys.loadSlot(mact.slotIndex, sd, &slotStatus);
+                bool zoneOk = false;
+                if (slotStatus == SaveReadStatus::Corrupt) {
+                    // Turned unreadable after the file list was built: do not start a new game over it
+                    menus.refreshSlots(saveSys);
+                    appState = AppState::FileSelect;
+                } else if (slotOk && sd.used) {
+                    activeSlot = mact.slotIndex;
                     prog = sd.prog;
                     flags = sd.flags;
+                    // Older versions did not store the chair's zone. If this save was written by resting,
+                    // the player position is the chair position and the save's zone is the chair's zone.
+                    if (flags.hasRespawn && std::memcmp(sd.respawnPos, &flags.respawnPos, sizeof(sd.respawnPos)) == 0) {
+                        std::snprintf(flags.respawnZone, sizeof(flags.respawnZone), "%s", ZoneManager::zoneName(sd.zoneIdx));
+                    }
                     activeOutfit = sd.activeOutfit;
                     bossKeeperDefeated = (sd.bossKeeperDefeated != 0);
                     bossPrincessDefeated = (sd.bossPrincessDefeated != 0);
                     playTimeSec = sd.playTimeSec;
                     skelOk = loadSybilOutfit(sybil, texCache, activeOutfit, prog.pantsToggle);
-                    doZoneTransition(ZoneManager::zoneName(sd.zoneIdx), "");
+                    zoneOk = doZoneTransition(ZoneManager::zoneName(sd.zoneIdx), "");
                     player.init({sd.respawnPos[0], sd.respawnPos[1], sd.respawnPos[2]}, sd.respawnYaw);
                     player.updateCurrentRoom(zoneMgr.zone(), prog, zoneMgr.currentZoneIndex());
                     cam.init(sd.respawnYaw);
                     actors.resetTransitionAnchor(player.feetPos());
                 } else {
+                    activeSlot = mact.slotIndex;
                     prog = GameProgression{}; // Authentic: 0 abilities, Basic Vest, 8 half-hearts
                     if (settings.sandboxAll) {
                         prog.abilities = Ability::AllCoreSandbox;
@@ -945,14 +1012,18 @@ int main(int argc, char* argv[]) {
                     bossPrincessDefeated = false;
                     playTimeSec = 0.0f;
                     skelOk = loadSybilOutfit(sybil, texCache, activeOutfit, prog.pantsToggle);
-                    doZoneTransition("ZONE_Dungeon", "gameStart");
+                    zoneOk = doZoneTransition("ZONE_Dungeon", "gameStart");
                 }
-                inGameActive = true;
+                if (zoneOk) {
+                    inGameActive = true;
+                    appState = AppState::Playing;
+                } else if (slotStatus != SaveReadStatus::Corrupt) {
+                    abortToTitle(kZoneLoadError);
+                }
                 loadedPreviewOutfit = -1;
                 prevLockOn = false;
                 prevRoomId = -1;
                 memRefreshNeeded = true;
-                appState = AppState::Playing;
             }
 
             // Handle live Attire preview outfit swap (show unlocked preview or currently equipped)
@@ -1221,13 +1292,7 @@ int main(int argc, char* argv[]) {
             audio.playSFX(SfxId::UiSelect, 0.55f);
             remote.recordSfxEvent(1u << 15);
             appState = AppState::PauseMenu;
-            if (recStepping) {
-                remote.recOnFrameSkipped(osGet3DSliderState(), frameIdx, uint8_t(appState),
-                                         uint8_t(zoneMgr.currentZoneIndex()),
-                                         int16_t(player.currentRoomId()),
-                                         uint16_t(std::clamp(int(fps * 10.0f), 0, 9999)));
-                resetFrameTimers();
-            }
+            skipRecFrame(recStepping);
             continue;
         }
 
@@ -1247,16 +1312,23 @@ int main(int argc, char* argv[]) {
             audio.playSFX(SfxId::UiNav, 0.45f);
         }
 
-        if ((kHeld & KEY_L) && (kHeld & KEY_R) && bottomMap.mode() == BottomMode::Diagnostics) {
+        // Shortcut for test tools only; players warp from Options > Debug Menu
+        if (remote.isActive() && (kHeld & KEY_L) && (kHeld & KEY_R) && bottomMap.mode() == BottomMode::Diagnostics) {
             int nextZ = -1;
             if (kDown & KEY_DRIGHT) nextZ = (zoneMgr.currentZoneIndex() + 1) % ZoneManager::kNumZones;
             if (kDown & KEY_DLEFT)  nextZ = (zoneMgr.currentZoneIndex() + ZoneManager::kNumZones - 1) % ZoneManager::kNumZones;
             if (nextZ >= 0) {
                 logger.logGameplay(LogGameplayKind::ZoneWarp, zoneMgr.currentZoneIndex(), nextZ, 0,
                                    ZoneManager::zoneName(nextZ));
-                doZoneTransition(ZoneManager::zoneName(nextZ), "");
+                bool warpOk = doZoneTransition(ZoneManager::zoneName(nextZ), "");
+                clearInputEdges();
                 prevRoomId = -1;
                 memRefreshNeeded = true;
+                if (!warpOk) {
+                    abortToTitle(kZoneLoadError);
+                    skipRecFrame(recStepping);
+                    continue;
+                }
             }
         }
 
@@ -1275,15 +1347,24 @@ int main(int argc, char* argv[]) {
         PlayerInput pin{};
         if (std::abs(cpad.dx) > 16) pin.moveX = cpad.dx / 156.0f;
         if (std::abs(cpad.dy) > 16) pin.moveY = cpad.dy / 156.0f;
-        pin.jumpDown     = (kDown & jumpMask) != 0;
+        // Presses stay latched until a tick consumes them (cleared after the tick loop)
+        edges.jumpDown     |= (kDown & jumpMask) != 0;
+        edges.slideDown    |= (kDown & slideMask) != 0;
+        edges.attackDown   |= (kDown & atkMask) != 0;
+        edges.throwDown    |= (kDown & KEY_X) != 0;
+        edges.interactDown |= (kDown & KEY_A) != 0;
+        edgeRecenter       |= (kDown & lockMask) != 0;
+        edgeToggleFP       |= toggleFP;
+        toggleFP = edgeToggleFP;
+        pin.jumpDown     = edges.jumpDown;
         pin.jumpHeld     = (kHeld & jumpMask) != 0;
-        pin.slideDown    = (kDown & slideMask) != 0;
+        pin.slideDown    = edges.slideDown;
         pin.slideHeld    = (kHeld & slideMask) != 0;
-        pin.attackDown   = (kDown & atkMask) != 0;
+        pin.attackDown   = edges.attackDown;
         pin.attackHeld   = (kHeld & atkMask) != 0;
-        pin.throwDown    = (kDown & KEY_X) != 0;
+        pin.throwDown    = edges.throwDown;
         pin.healHeld     = (kHeld & KEY_A) != 0;
-        pin.interactDown = (kDown & KEY_A) != 0;
+        pin.interactDown = edges.interactDown;
 
         float orbitX = touchCamX;
         float orbitY = touchCamY;
@@ -1292,7 +1373,7 @@ int main(int argc, char* argv[]) {
         if (kHeld & KEY_DUP)    orbitY += 1.0f;
         if (kHeld & KEY_DDOWN)  orbitY -= 1.0f;
         if (settings.invertY)   orbitY = -orbitY;
-        bool recenter = (kDown & lockMask) != 0;
+        bool recenter = edgeRecenter;
 
         Vec3 lockTarget{0, 0, 0};
         bool lockOn = false;
@@ -1324,7 +1405,9 @@ int main(int argc, char* argv[]) {
         int ticks = 0;
         PendingTransition pendingTrans{};
         bool anyHurtThisFrame = false;
+        bool zoneLoadFailed = false;
         while (accum >= kFixedDt && ticks < maxTicks) {
+            clearInputEdges(); // this tick consumes them through pin/recenter/toggleFP
             PlayerEvents ev{};
             player.update(zoneMgr.zone(), prog, pin, cam.yaw(), kFixedDt, ev,
                           zoneMgr.currentZoneIndex(), actors.dynamicColliders(), actors.dynamicColliderCount());
@@ -1337,6 +1420,8 @@ int main(int argc, char* argv[]) {
                           pin.interactDown, kFixedDt, vfx, audio,
                           pendingTrans, popupEv, startKeeper, saveNow);
 
+            // The trigger locks the arena on every visit; nobody is left to unlock it after the win
+            if (startKeeper && bossKeeperDefeated) actors.setEncounterLocked(keeper.encounterId(), false);
             if (startKeeper && !bossKeeperDefeated) {
                 bool didLazyIo = keeper.activate(texCache, audio);
                 audio.fadeOutTo("audio/bgm_boss_keeper.p3adpcm", 0.25f);
@@ -1446,10 +1531,11 @@ int main(int argc, char* argv[]) {
             if (princessDefeatedNow) {
                 bossPrincessDefeated = true;
                 logger.logGameplay(LogGameplayKind::BossDefeat, 2, int32_t(playTimeSec), 0, "ThePrincess");
-                writeCurrentSave();
+                // The toast is not visible on the ending screens: tell the player at the title instead
+                clearSaveFailed = !writeCurrentSave();
                 menus.setEndingStats(playTimeSec, countBits(prog.abilities),
                                      prog.majorKeyCount(),
-                                     countFoundNotes(prog, notes.count()), notes.count());
+                                     countFoundNotes(prog, notes.count()), notes.placedCount());
                 audio.fadeOutTo("audio/bgm_title.p3adpcm", 0.6f);
                 appState = AppState::Ending;
                 break;
@@ -1461,16 +1547,7 @@ int main(int argc, char* argv[]) {
 
             if (popupEv.kind != ActorPopupEvent::None) {
                 if (popupEv.kind == ActorPopupEvent::Note) {
-                    for (int ni = 0; ni < notes.count(); ++ni) {
-                        if (std::strcmp(notes.get(ni).id, popupEv.title) == 0) {
-                            prog.collectNote(ni);
-                            std::snprintf(popupEv.body, sizeof(popupEv.body), "%s", notes.get(ni).text);
-                            break;
-                        }
-                    }
-                    if (popupEv.body[0] == '\0' && notes.count() > 0) {
-                        std::snprintf(popupEv.body, sizeof(popupEv.body), "%s", notes.get(0).text);
-                    }
+                    prog.collectNote(popupEv.id);
                 }
                 LogGameplayKind gk = (popupEv.kind == ActorPopupEvent::Upgrade) ? LogGameplayKind::Upgrade
                                    : (popupEv.kind == ActorPopupEvent::HeartPiece) ? LogGameplayKind::HeartPiece
@@ -1488,7 +1565,17 @@ int main(int argc, char* argv[]) {
                                    player.currentRoomId(), int32_t(prog.health), "Died");
                 prog.health = prog.maxHealth;
                 prog.power = prog.maxPower;
-                doZoneTransition(flags.respawnZone, "");
+                if (!doZoneTransition(flags.respawnZone, "")) {
+                    zoneLoadFailed = true;
+                    break;
+                }
+                // Saves from older versions can pair a chair position with another zone's name.
+                // Without a chair there, stay at the zone's own spawn instead of falling into the void.
+                if (flags.hasRespawn && !actors.isRestPoint(flags.respawnPos)) {
+                    flags.hasRespawn = false;
+                    flags.respawnPos = player.feetPos();
+                    flags.respawnYaw = player.yaw();
+                }
                 player.init(flags.respawnPos, flags.respawnYaw);
                 player.updateCurrentRoom(zoneMgr.zone(), prog, zoneMgr.currentZoneIndex());
                 cam.init(flags.respawnYaw);
@@ -1503,7 +1590,7 @@ int main(int argc, char* argv[]) {
             }
 
             if (pendingTrans.triggered) {
-                doZoneTransition(pendingTrans.targetZone, pendingTrans.startTag);
+                zoneLoadFailed = !doZoneTransition(pendingTrans.targetZone, pendingTrans.startTag);
                 prevRoomId = -1;
                 memRefreshNeeded = true;
                 break;
@@ -1518,6 +1605,12 @@ int main(int argc, char* argv[]) {
             toggleFP = false;
             accum -= kFixedDt;
             ++ticks;
+        }
+        if (zoneLoadFailed) {
+            abortToTitle(kZoneLoadError);
+            memRefreshNeeded = true;
+            skipRecFrame(recStepping);
+            continue;
         }
         u64 tAfterSim = svcGetSystemTick();
 
@@ -1683,7 +1776,7 @@ int main(int argc, char* argv[]) {
                 "Free:%luK Lin:%luK VRAM:%luK\n"
                 "SFX:%d(%luK) SDLog:%s\n"
                 "Net:%s RDBG:%s\n"
-                "[Start]Pause [L+R+DP]Warp",
+                "[Start]Pause%s",
                 zoneMgr.currentZoneName(),
                 (unsigned long)zoneMgr.transitionCount(),
                 enemies.aliveCount(),
@@ -1700,7 +1793,8 @@ int main(int argc, char* argv[]) {
                 (unsigned long)(audio.sfxLinearBytes() / 1024),
                 logStatus,
                 netStatus,
-                renderer.debugRenderModeName()
+                renderer.debugRenderModeName(),
+                remote.isActive() ? " [L+R+DP]Warp" : ""
             );
             bottomMap.draw(zoneMgr.zone(), player, prog, diagBuf, settings.mapRevealAssist, anyBoss, bossPos);
             C2D_Flush();

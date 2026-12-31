@@ -15,7 +15,25 @@ struct ScopedZoneFile {
 };
 } // namespace
 
+void Zone::clear() {
+    numMaterials_ = numChunks_ = numColTris_ = numBvhNodes_ = numActors_ = numLightTransitions_ = 0;
+    materials_ = nullptr;
+    chunks_ = nullptr;
+    colTris_ = nullptr;
+    bvhNodes_ = nullptr;
+    actors_ = nullptr;
+    lightTransitions_ = nullptr;
+}
+
 bool Zone::load(const char* assetPath, ZoneArena& arena) {
+    // The arena was reset, so the previous zone's pointers are dead. On any failure leave an empty zone.
+    clear();
+    if (loadFile(assetPath, arena)) return true;
+    clear();
+    return false;
+}
+
+bool Zone::loadFile(const char* assetPath, ZoneArena& arena) {
     char fullPath[128];
     AssetPath::resolve(assetPath, fullPath, sizeof(fullPath));
     ScopedZoneFile sf;
@@ -28,7 +46,7 @@ bool Zone::load(const char* assetPath, ZoneArena& arena) {
     FILE* f = sf.f;
 
     P3ZHeader hdr{};
-    if (std::fread(&hdr, sizeof(hdr), 1, f) != 1 || std::memcmp(hdr.magic, "P3Z1", 4) != 0) {
+    if (std::fread(&hdr, sizeof(hdr), 1, f) != 1 || std::memcmp(hdr.magic, "P3Z1", 4) != 0 || hdr.version != 2) {
         O3dsLogger::instance().logAssetError("Zone::load", 2, fullPath);
         return false;
     }

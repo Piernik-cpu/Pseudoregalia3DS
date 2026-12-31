@@ -56,6 +56,9 @@ public:
     const P3ZLightTransition* lightTransitions() const { return lightTransitions_; }
 
 private:
+    void clear();
+    bool loadFile(const char* assetPath, ZoneArena& arena);
+
     Vec3 spawnPos_{0.0f, 2.0f, 0.0f};
     float spawnYaw_ = 0.0f;
     ZoneAmbience ambience_{};
