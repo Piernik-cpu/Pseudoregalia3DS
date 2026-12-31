@@ -158,7 +158,7 @@ void AssetPath::init(Result romfsRc) {
         copyStr(sFoundVer, sizeof(sFoundVer), verTmp);
         sAssetCount = hdr.assetCount;
 
-        if (std::strcmp(sFoundVer, kAssetPackVersion) != 0) {
+        if (std::strcmp(sFoundVer, kAssetPackVersion) != 0 && std::strcmp(sFoundVer, kOlderPackVersion) != 0) {
             std::free(buf);
             sStatus = AssetStatus::VersionMismatch;
             std::snprintf(sManifestDetail, sizeof(sManifestDetail),
@@ -248,5 +248,6 @@ const char* AssetPath::expectedVersion() { return kAssetPackVersion; }
 const char* AssetPath::missingFile() { return sMissingFile; }
 const char* AssetPath::manifestDetail() { return sManifestDetail; }
 bool AssetPath::hasDspFirm() { return sHasDspFirm; }
+bool AssetPath::isOlderPack() { return sStatus == AssetStatus::Ok && std::strcmp(sFoundVer, kOlderPackVersion) == 0; }
 bool AssetPath::isUsingRomfsFallback() { return sUsingRomfsFallback; }
 uint32_t AssetPath::manifestAssetCount() { return sAssetCount; }

@@ -35,6 +35,10 @@ def _ctrtool_cmd(*args: str) -> list[str]:
     return ["./tools/run-dkp.sh", "ctrtool", *args]
 
 
+# Props that draw world geometry: without a texture they show up as plain white blocks
+TEXTURED_PROPS = ("moving_block", "breakable_block", "locked_door", "stalactite", "chain_plane")
+
+
 def check_zones(assets_dir: Path) -> None:
     zones = sorted((assets_dir / "zones").glob("*.p3z"))
     assert len(zones) == 9, f"Expected 9 .p3z zones, found {len(zones)}"
@@ -50,10 +54,15 @@ def check_zones(assets_dir: Path) -> None:
         n_lt = hdr[-1]
         assert magic == b"P3Z1" and ver == 2, f"{zp.name}: bad header {magic} v{ver}"
         off = hdr_sz + n_mats * 16
+        mats = [struct.unpack_from("<hBB4B", data, hdr_sz + mi * 16) for mi in range(n_mats)]
+        white_tris = 0
         lin_bytes = 0
         max_uv = 0.0
         for _ in range(n_chunks):
             nv, ni = struct.unpack_from("<II", data, off + 44)
+            m = mats[struct.unpack_from("<H", data, off + 40)[0]]
+            if m[0] < 0 and m[1] == 0 and m[3:6] == (255, 255, 255):
+                white_tris += ni // 3
             voff = off + 52
             for vi in range(nv):
                 u, v = struct.unpack_from("<ff", data, voff + vi * 28 + 20)
@@ -62,6 +71,7 @@ def check_zones(assets_dir: Path) -> None:
             ib_aligned = ((ni * 2) + 3) & ~3
             lin_bytes += ((nv * 28 + 15) & ~15) + ((ib_aligned + 15) & ~15)
             off += 52 + nv * 28 + ib_aligned
+        assert white_tris == 0, f"{zp.name}: {white_tris} opaque triangles have no texture (they would be plain white)"
         assert max_uv <= 256.0, f"{zp.name}: max|UV|={max_uv:.2f} > 256.0"
 
         # colTris live in ZoneArena linear RAM (16-byte aligned)
@@ -180,8 +190,9 @@ def check_props(assets_dir: Path) -> None:
     total = 0
     for pp in props:
         data = pp.read_bytes()
-        magic, ver, _tid, _bm, _fl, _nv, _ni = struct.unpack_from("<4sIhBBII", data, 0)
+        magic, ver, tid, _bm, _fl, _nv, _ni = struct.unpack_from("<4sIhBBII", data, 0)
         assert magic == b"P3SM" and ver == 1, f"{pp.name}: bad header"
+        assert tid >= 0 or pp.stem not in TEXTURED_PROPS, f"{pp.name}: no texture (it would be plain white)"
         total += len(data)
     print(f"=== Props: {len(props)}/27 ({total/1024:.1f} KB) [P3SM v1] ===")
 

@@ -79,6 +79,10 @@ constexpr const char* kSybilAnimFiles[(int)PlayerAnimState::Count] = {
     "anim/sybil_knockback.p3an",
 };
 
+constexpr int kCstickDeadZone = 20;
+constexpr float kCstickRange = 146.0f;
+constexpr uint64_t kExitNoticeDelayNs = 500000000ULL; // show "Saving log..." only if closing takes longer
+
 void prepareC2D(bool hasDepth) {
     C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
     C3D_AlphaTest(false, GPU_GREATER, 0);
@@ -206,6 +210,25 @@ void drawSetupCentered(C2D_Font font, C2D_TextBuf buf, const char* str,
     C2D_DrawText(&txt, C2D_WithColor, cx - w * 0.5f, y, z, sx, sy, col);
 }
 
+struct CpuSpeedInfo {
+    bool isNew3DS = false;
+    Result sysmRc = 0; // access to ptm:sysm (declared in the RSF)
+    Result setRc = 0;
+};
+
+// New 3DS family only: 804 MHz clock and L2 cache. An Old 3DS is left untouched.
+CpuSpeedInfo enableNew3DSSpeed() {
+    CpuSpeedInfo info;
+    if (R_FAILED(APT_CheckNew3DS(&info.isNew3DS)) || !info.isNew3DS) return info;
+    osSetSpeedupEnable(true); // libctru also restores it after HOME and sleep, but reports no error
+    info.sysmRc = ptmSysmInit();
+    if (R_SUCCEEDED(info.sysmRc)) {
+        info.setRc = PTMSYSM_ConfigureNew3DSCPU(3);
+        ptmSysmExit();
+    }
+    return info;
+}
+
 void readAppVersion(Result romfsRc, char* out, size_t cap) {
     std::snprintf(out, cap, "%s", AssetPath::kAssetPackVersion);
     if (R_FAILED(romfsRc)) return;
@@ -329,6 +352,8 @@ int main(int argc, char* argv[]) {
     C3D_Init(0x180000); // 1.5 MB GPU command buffer (handles dense Exterior/Theatre zones + stereo 3D)
     C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
 
+    const CpuSpeedInfo cpuSpeed = enableNew3DSSpeed();
+
     Result romfsRc = romfsInit();
 
     C3D_RenderTarget* targetLeft = C3D_RenderTargetCreate(240, 400, GPU_RB_RGB565, GPU_RB_DEPTH24_STENCIL8);
@@ -348,6 +373,8 @@ int main(int argc, char* argv[]) {
 
     O3dsLogger& logger = O3dsLogger::instance();
     logger.init(romfsRc);
+    // a=1 on New 3DS; rc is the first failing step, 0 when the faster clock is on (or not needed)
+    logger.logBootStage("CpuSpeed", 0, R_FAILED(cpuSpeed.sysmRc) ? cpuSpeed.sysmRc : cpuSpeed.setRc, cpuSpeed.isNew3DS ? 1u : 0u, 0);
     O3dsRemote& remote = O3dsRemote::instance();
     remote.init(logger.sessionBase());
     u64 tBoot = svcGetSystemTick();
@@ -442,12 +469,31 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        const bool leaving = setupExit || AssetPath::status() != AssetStatus::Ok;
+        if (leaving) {
+            remote.shutdown();
+            logger.beginShutdown();
+            if (!logger.waitStopped(kExitNoticeDelayNs)) {
+                C3D_FrameSync();
+                if (C3D_FrameBegin(C3D_FRAME_SYNCDRAW)) {
+                    C2D_TextBufClear(setupTextBuf);
+                    C3D_RenderTargetClear(targetBottom, C3D_CLEAR_COLOR, rgb565Clear(0x14, 0x0E, 0x22), 0);
+                    prepareC2D(false);
+                    C2D_SceneBegin(targetBottom);
+                    drawSetupCentered(sysFont, setupTextBuf, "Saving log...", 160.0f, 112.0f, 0.5f, 0.46f, 0.46f,
+                                      C2D_Color32(0xF6, 0xEC, 0xCF, 0xFF));
+                    C2D_Flush();
+                    C3D_FrameEnd(0);
+                }
+                C3D_FrameSync();
+            }
+            logger.shutdown();
+        }
+
         if (setupTextBuf) C2D_TextBufDelete(setupTextBuf);
         if (sysFont) C2D_FontFree(sysFont);
 
-        if (setupExit || AssetPath::status() != AssetStatus::Ok) {
-            remote.shutdown();
-            logger.shutdown();
+        if (leaving) {
             C3D_RenderTargetDelete(targetBottom);
             C3D_RenderTargetDelete(targetRight);
             C3D_RenderTargetDelete(targetLeft);
@@ -570,6 +616,7 @@ int main(int argc, char* argv[]) {
 
     static MenuSystem menus;
     menus.init();
+    if (AssetPath::isOlderPack()) menus.resetTitle("Rebuild your assets to fix white surfaces");
     tNow = svcGetSystemTick();
     logger.logBootStage("Systems+UI", uint32_t(tNow - tBoot), renOk ? 0 : -1,
                         uint32_t(notes.count()), O3dsLogger::queryFreeAppHeapKB());
@@ -1372,6 +1419,14 @@ int main(int argc, char* argv[]) {
         if (kHeld & KEY_DRIGHT) orbitX += 1.0f;
         if (kHeld & KEY_DUP)    orbitY += 1.0f;
         if (kHeld & KEY_DDOWN)  orbitY -= 1.0f;
+        circlePosition cstick{}; // New 3DS only; always centred on Old 3DS
+        hidCstickRead(&cstick);
+        if (std::abs(cstick.dx) > kCstickDeadZone) orbitX += cstick.dx / kCstickRange;
+        if (std::abs(cstick.dy) > kCstickDeadZone) orbitY += cstick.dy / kCstickRange;
+        const float orbitCapX = std::max(1.0f, std::abs(touchCamX)); // touch drags may exceed 1 on their own
+        const float orbitCapY = std::max(1.0f, std::abs(touchCamY));
+        orbitX = std::clamp(orbitX, -orbitCapX, orbitCapX);
+        orbitY = std::clamp(orbitY, -orbitCapY, orbitCapY);
         if (settings.invertY)   orbitY = -orbitY;
         bool recenter = edgeRecenter;
 
@@ -1928,6 +1983,22 @@ int main(int argc, char* argv[]) {
     }
 
     remote.shutdown();
+    // Finish the log first: nothing may be freed while the writer thread is still running
+    logger.beginShutdown();
+    if (!logger.waitStopped(kExitNoticeDelayNs)) {
+        C3D_FrameSync();
+        if (C3D_FrameBegin(C3D_FRAME_SYNCDRAW)) {
+            C3D_RenderTargetClear(targetLeft, C3D_CLEAR_COLOR, rgb565Clear(0x0A, 0x07, 0x12), 0);
+            C3D_RenderTargetClear(targetRight, C3D_CLEAR_COLOR, rgb565Clear(0x0A, 0x07, 0x12), 0);
+            C3D_RenderTargetClear(targetBottom, C3D_CLEAR_COLOR, rgb565Clear(0x0A, 0x07, 0x12), 0);
+            prepareC2D(false);
+            C2D_SceneBegin(targetBottom);
+            fontBody.drawCentered("Saving log...", 160.0f, 112.0f, 1.0f, 0.95f, C2D_Color32(215, 195, 145, 220));
+            C2D_Flush();
+            C3D_FrameEnd(0);
+        }
+        C3D_FrameSync();
+    }
     logger.shutdown();
 
     menus.shutdown();

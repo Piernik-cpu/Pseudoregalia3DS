@@ -28,7 +28,9 @@ PYTHON_BUILD := $(if $(wildcard build/venv/bin/python3),build/venv/bin/python3,p
 LIBCTRU := /opt/devkitpro/libctru
 ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CFLAGS := -g -Wall -Wextra -O2 -ffunction-sections $(ARCH) -D__3DS__ -I$(LIBCTRU)/include -I$(BUILD_DIR) -Isrc
-CXXFLAGS := $(CFLAGS) -std=gnu++17 -fno-exceptions -fno-rtti -MMD -MP
+# Test-only defines, e.g. -DP3_TEST_SD_STALL_MS=5000 (always with a separate BUILD_DIR/DIST_DIR)
+TEST_DEFS ?=
+CXXFLAGS := $(CFLAGS) -std=gnu++17 -fno-exceptions -fno-rtti -MMD -MP $(TEST_DEFS)
 LDFLAGS := -specs=3dsx.specs $(ARCH) -Wl,-Map,$(BUILD_DIR)/$(TARGET).map -L$(LIBCTRU)/lib -lcitro2d -lcitro3d -lctru -lm
 
 CPP_SRCS := $(wildcard src/*.cpp)

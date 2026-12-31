@@ -125,6 +125,8 @@ public:
     static uint32_t queryFreeAppHeapKB();
 
     void init(Result romfsRc);
+    void beginShutdown();              // ask the writer to finish
+    bool waitStopped(uint64_t timeoutNs); // true once the writer has ended
     void shutdown();
 
     bool isActive() const { return active_; }
@@ -348,6 +350,7 @@ private:
     static_assert(sizeof(RecordSlot) == 128, "RecordSlot must be exactly 128 bytes");
 
     static constexpr uint32_t kRingCap = 1024;
+    static constexpr uint32_t kSlowSdWriteUs = 250000;
     static constexpr uint32_t kRingMask = kRingCap - 1;
     static constexpr size_t kFrameStageCap = 24 * 1024;
     static constexpr size_t kEventStageCap = 8 * 1024;
@@ -372,6 +375,7 @@ private:
 
     static void writerEntry(void* arg);
     void writerLoop();
+    bool skipFrameOnStop(const RecordSlot& s) const;
     void processSlot(const RecordSlot& slot);
     void processFrame(const FrameRecord& f, uint32_t relMs);
     void emitStatSummary(uint32_t nowMs);
@@ -466,6 +470,7 @@ private:
     uint16_t statDtSamples_[320]{};
     uint32_t statDtSampleCount_ = 0;
     uint32_t statRingPeakPct_ = 0;
+    bool sdSlow_ = false; // last SD write was slower than kSlowSdWriteUs
     uint32_t statSdWrites_ = 0;
     uint32_t statSdWriteSumUs_ = 0;
     uint32_t statSdWriteMaxUs_ = 0;

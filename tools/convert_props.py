@@ -55,7 +55,7 @@ def lin_to_srgb_255(c: float) -> int:
 
 def convert_static_prop(name: str, game_rel: str, mat_db: dict, out_dir: Path,
                         default_color=(255, 255, 255, 255), flags: int = 0, blend_override: int | None = None,
-                        inward: bool = False, scale_override: float = 1.0) -> bool:
+                        inward: bool = False, scale_override: float = 1.0, mat_key: str | None = None) -> bool:
     p = CONTENT_ROOT / game_rel
     if not p.exists():
         print(f"  SKIP missing prop: {game_rel}")
@@ -84,7 +84,7 @@ def convert_static_prop(name: str, game_rel: str, mat_db: dict, out_dir: Path,
     uvs = mesh["uvs"].astype(np.float32).copy()
     uvs[:, 1] = 1.0 - uvs[:, 1]
 
-    mkey = mesh["materials"][0] if mesh["materials"] else ""
+    mkey = mat_key or (mesh["materials"][0] if mesh["materials"] else "")
     minfo = mat_db.get(mkey, {})
     tex_id = int(minfo.get("tex_id", -1))
     col_lin = minfo.get("color", [1.0, 1.0, 1.0, 1.0])
@@ -371,10 +371,12 @@ def run(
     convert_static_prop("door_lock", "Meshes/Environment/Props/lock.uasset", mat_db, ROMFS_PROPS, default_color=(230, 200, 120, 255))
     convert_static_prop("axe_swing", "Meshes/Environment/axeSwingPart.uasset", mat_db, ROMFS_PROPS, default_color=(150, 155, 175, 255))
     convert_static_prop("axe_top", "Meshes/Environment/axeTopDiamond.uasset", mat_db, ROMFS_PROPS, default_color=(135, 138, 155, 255))
-    convert_static_prop("stalactite", "Meshes/Environment/stalactite.uasset", mat_db, ROMFS_PROPS)
+    convert_static_prop("stalactite", "Meshes/Environment/stalactite.uasset", mat_db, ROMFS_PROPS,
+                        mat_key="/Game/MatTex/Materials/Env/M64_CavesLocal")
     convert_static_prop("chain_plane", "Meshes/Environment/Props/chainPlane.uasset", mat_db, ROMFS_PROPS, flags=4)
     convert_static_prop("climb_pole", "Meshes/Environment/BlockoutMeshes/SM_Cylinder.uasset", mat_db, ROMFS_PROPS, default_color=(145, 125, 105, 255))
-    convert_static_prop("moving_block", "Maps/_GENERATED/rittz/SM_WideBox.uasset", mat_db, ROMFS_PROPS)
+    convert_static_prop("moving_block", "Maps/_GENERATED/rittz/SM_WideBox.uasset", mat_db, ROMFS_PROPS,
+                        mat_key="/Game/MatTex/Materials/Env/M64_LocalFenceSmall")  # the material the switch and trial blocks use
     convert_static_prop("first_mirror", "Meshes/Environment/Props/firstMirror.uasset", mat_db, ROMFS_PROPS, default_color=(235, 215, 165, 255), flags=1)
     convert_static_prop("rest_chair", "Meshes/Environment/Props/throne.uasset", mat_db, ROMFS_PROPS, default_color=(195, 155, 125, 255))
     convert_static_prop("breakable_block", "Maps/_GENERATED/rittz/Box_D2745303.uasset", mat_db, ROMFS_PROPS, default_color=(210, 165, 140, 255))

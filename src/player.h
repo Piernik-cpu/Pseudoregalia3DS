@@ -154,6 +154,7 @@ private:
     float jumpBufferTimer_ = 0.0f;
     float jumpCurveTimer_ = 0.0f;
     bool jumpCurveActive_ = false;
+    bool walkedOff_ = false; // left the ground without jumping (animation only)
     float stepTimer_ = 0.0f;
     float landAnimTimer_ = 0.0f;
     float hardLandTimer_ = 0.0f;

@@ -1,5 +1,6 @@
 #include "o3ds_remote.h"
 #include "o3ds_logger.h"
+#include "thread_util.h"
 #include "zone_manager.h"
 
 #include <arpa/inet.h>
@@ -449,7 +450,7 @@ void O3dsRemote::shutdown() {
     recAbort();
 
     if (serverThread_) {
-        threadJoin(serverThread_, 2000000000ULL);
+        if (!threadEnded(serverThread_, kThreadStopTimeoutNs)) exitProcessNow();
         threadFree(serverThread_);
         serverThread_ = nullptr;
     }

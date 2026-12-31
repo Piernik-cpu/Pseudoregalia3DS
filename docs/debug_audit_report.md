@@ -35,7 +35,7 @@ Evidence: **R** = reproduced on the original build, **H** = host test, **C** = c
 | B6 | – | `save_system.cpp:47` | Save archive format size | Unclear whether `0x1000` is a block size or a count | **Unproven** | Unchanged | C |
 | B7 | – | `actors.cpp:130, 367` | Reload a zone after using a lever | Levers are not saved; no trap or blocked path was found | **Unproven** | Unchanged | C |
 | B8 | Medium | `main.cpp:606-608` | Jump, then save from the pause menu | The mid-air position is stored, possibly over a pit | Confirmed | Fixed | R |
-| B9 | Low | `o3ds_logger.cpp:798-799` | SD write stalls for over 2 s on exit | The thread is freed even if the join timed out | Confirmed in code | Open | C |
+| B9 | High | `o3ds_logger.cpp:798-799` | SD write stalls for over 2 s on exit | The thread is freed even if the join timed out. A tester on New 3DS got a crash screen this way | Confirmed | Fixed, see section 6 | R |
 | B10 | Low | `main.cpp:1250-1257` | L+R+D-Pad in Diagnostics | Any player can warp between zones | Confirmed | Fixed: moved to the Debug Menu | R |
 | N1 | Medium | `main.cpp:1340` | Return to the Strong Eyes arena after winning | The arena walls lock again and nothing opens them | Confirmed | Fixed | R |
 | N2 | Medium | `main.cpp:917` | Title → Options → move down → B | The title has no selection and A quits the app | Confirmed | Fixed | R |
@@ -168,10 +168,41 @@ This build includes the changes approved after the first pass. The baseline comm
 | Item | Reason |
 |---|---|
 | 2D mode performance on hardware | The 3D slider was at maximum; 3D is the heavier case |
-| B9: quitting during a save, or with a stalled SD card | Not run |
+| B9: a really stalled SD card on a console | Simulated in the emulator only (section 6) |
 | B6: actual archive size | Needs a hardware measurement |
 | A6 with a real power cut | Simulated with leftover files only |
 | A2: quitting after the real fight | Covered only with a prepared save; death was tested with the real fight |
 | A full playthrough to the ending | Progression was checked from data, not played |
 | Remote `SHOT` command | Times out in Azahar on both builds, so it is not a regression |
 | `make extract` with the pinned commit | Not run; it would download and regenerate files |
+
+## 6. Tester report on a New 3DS XL
+
+A tester ran `v0.1.0-alpha.1` on a New 3DS XL and sent logs and photos. The fixes below were made after the audit above and are in `v0.1.0-alpha.2`. All checks in this section ran in Azahar with a separate copy of its data; what still needs a console is listed at the end.
+
+| Issue | Cause | Status | Proof |
+|---|---|---|---|
+| Crash screen when closing the game | B9. The log's SD writes were slow, the 2 s wait ran out, and the thread's memory was freed while it was still running | Fixed. Memory is freed only after the thread has ended, for the log, music and remote threads. "Saving log..." appears if closing takes over 0.5 s | With every SD write delayed by 5 s, the old code loses the end of the log and the new code does not: title 10.4 s, play 17.3 s, setup 5.1 s, zone load 16.7 s. Without a delay, closing takes 0.3 s |
+| Falling out of the map next to a white block | The original has hazard zones over its pits. The port had none, so the player stayed at the bottom, outside the room | Fixed with a rebuilt asset pack. Touching one costs half a heart and returns the player to the last safe place, and the pit has the original's dark surface | Walking off the block on each of its 4 sides returns to the block |
+| White blocks, platforms and a doorway | Empty material slots, materials stored inside the map, and two props without their texture | Fixed with a rebuilt asset pack | `verify_budgets.py` now fails on white world surfaces and untextured props: the old pack fails, the new one passes. Triangles, collision and existing actors are unchanged |
+| Flickering light from a window | One side of the light beam lies exactly on the wall, so the two fight for depth | Fixed in the game, also with an old pack | Same 14 small camera steps: 5,787 blinking pixels before, 1,191 after. The rest is normal texture shimmer |
+| Falling animation on ramps | The feet leave the floor for a few frames when walking downhill | Fixed. Animation only, movement is unchanged | 12 runs on slopes: 129 falling samples before, 0 after, identical end positions. Jumps still show the jump and fall animations |
+| C-stick does nothing | It was never read | Added: it always moves the camera | Works in New 3DS mode; no effect in Old 3DS mode |
+| Slower with 3D on | The game never asked for the New 3DS speed | The faster CPU mode is now requested | The log shows the mode as accepted. The real gain has not been measured |
+| Purple area and purple lines on the ground in the Underbelly | The original's magenta fog. The area is 32 to 78 m away, seen through a doorway; the walls around it are 7 to 11 m away. Fog colour, density and distances match the original map | Not a bug, unchanged | Distances measured in the room of the photo |
+| Log says "Target: Old Nintendo 3DS" | Fixed text in `version.txt` | Fixed | Log checked |
+
+### Asset pack version
+
+The pack version is now `0.1.0-alpha.2`. An `0.1.0-alpha.1` pack still works, and the title screen suggests rebuilding it. The file format is unchanged; hazard zones use a new actor type placed after all existing ones, so saves are not affected.
+
+### Known differences from the original
+
+- **38 pits have no hazard.** A switch or cut-down platform crosses them, and the port draws those platforms at a different size. Making these pits dangerous could leave a player stuck, so they stay walkable, as in alpha.1.
+- **Switch gates and platforms** keep a simplified size and move only between their first two positions.
+- **Invisible blocking volumes** (14, in the Dungeon, Castle and Exterior) are not converted.
+
+### Not verified
+
+- Every item above on a real console, and the performance on a real New 3DS.
+- With SD writes delayed by 12 s each and a zone load in progress, the last log line was not written within 60 s. The emulator reported no error.

@@ -31,7 +31,9 @@ static_assert(sizeof(P3AMEntry) == 72, "P3AMEntry must be 72 bytes");
 
 class AssetPath {
 public:
-    static constexpr const char* kAssetPackVersion = "0.1.0-alpha.1";
+    static constexpr const char* kAssetPackVersion = "0.1.0-alpha.2";
+    // Same file format, still playable, but built before the white surface fixes
+    static constexpr const char* kOlderPackVersion = "0.1.0-alpha.1";
     static constexpr const char* kSdmcAssetsDir    = "sdmc:/3ds/Pseudoregalia3DS/assets";
     static constexpr const char* kSdmcAssetsRoot   = "sdmc:/3ds/Pseudoregalia3DS/assets/";
     static constexpr const char* kDspFirmPath      = "sdmc:/3ds/dspfirm.cdc";
@@ -48,5 +50,6 @@ public:
     static const char* manifestDetail();
     static bool hasDspFirm();
     static bool isUsingRomfsFallback();
+    static bool isOlderPack();
     static uint32_t manifestAssetCount();
 };

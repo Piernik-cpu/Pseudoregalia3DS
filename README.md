@@ -42,7 +42,7 @@ Prebuilt zero-copyright binaries are published on the [**v0.1.0-alpha.2 Pre-Rele
 
 ### Known Limitations (Early Alpha — Not a Definitive Release)
 - **Limited manual playthrough testing:** Only the first zone (*Dilapidated Dungeon*) has been manually playtested on hardware so far; later zones have only gone through automated sweeps.
-- **New 3DS untested / unoptimized:** Not yet tested on New 3DS / New 2DS XL hardware, and New 3DS-specific features (C-Stick, `ZL`/`ZR`, 804 MHz CPU clock, L2 cache) are not implemented yet.
+- **New 3DS support is new:** The game uses the faster New 3DS CPU mode and the C-Stick (camera), but this has only been tested in an emulator. `ZL`/`ZR` are not used.
 - **Windows Asset Builder field testing:** The Windows x64 Asset Builder passes automated CI `--self-test` checks on `windows-latest`, but has not yet been manually tested on a physical Windows PC.
 - **PC parity:** Because this is a clean-room PICA200 reimplementation rather than Unreal Engine 5, some visual effects, lighting, AI details, and physics edge cases differ from the PC version.
 - **Save compatibility:** Save data format (`v2`) may change in future alpha updates.
@@ -57,6 +57,7 @@ Three presets are available under **Pause → Options → Control Preset** (`Sta
 | :--- | :--- | :--- | :--- |
 | **Circle Pad** | Move Sybil | Move Sybil | Move Sybil |
 | **D-Pad** | Orbit camera / Menu navigation | Orbit camera / Menu navigation | Orbit camera / Menu navigation |
+| **C-Stick** (New 3DS) | Orbit camera | Orbit camera | Orbit camera |
 | **B** | Jump / Wall-Kick / High Flip | Attack / Hold: Strikebreak | Jump / Wall-Kick / High Flip |
 | **Y** | Attack / Hold: Strikebreak | Jump / Wall-Kick / High Flip | Attack / Hold: Strikebreak |
 | **R** | Slide / Crouch / Plunge / Wall-Ride | Slide / Crouch / Plunge / Wall-Ride | Tap: Recenter / Hold: Lock-On |

@@ -14,6 +14,7 @@ constexpr float kHighJumpVel       = 12.75f;
 constexpr float kGravity           = 19.6f;
 constexpr float kAirControl        = 0.9f;
 constexpr float kCoyoteTime        = 0.12f;
+constexpr float kRampAnimProbe     = 0.60f; // floor this close below keeps the ground animation
 constexpr float kJumpBuffer        = 0.12f;
 constexpr float kSlideDuration     = 0.60f;
 constexpr float kChargeHoldTime    = 0.70f;
@@ -26,6 +27,7 @@ void Player::init(const Vec3& spawnPos, float spawnYaw) {
     velocity_ = {0.0f, 0.0f, 0.0f};
     yaw_ = spawnYaw;
     grounded_ = false;
+    walkedOff_ = false;
     sitting_ = false;
     coyoteTimer_ = jumpBufferTimer_ = jumpCurveTimer_ = 0.0f;
     jumpCurveActive_ = false;
@@ -55,6 +57,20 @@ void Player::init(const Vec3& spawnPos, float spawnYaw) {
 
 float Player::horizSpeed() const {
     return std::sqrt(velocity_.x * velocity_.x + velocity_.z * velocity_.z);
+}
+
+// BP_HazardZone boxes (type 23) are the last actors of a zone. extent is in the box's own yaw frame.
+static bool touchesHazard(const Zone& zone, const Vec3& feet, float radius, float height) {
+    const P3ZActor* actors = zone.actors();
+    for (uint32_t i = zone.numActors(); i > 0 && actors[i - 1].type == 23; --i) {
+        const auto& h = actors[i - 1];
+        if (feet.y >= h.pos[1] + h.extent[1] - 0.02f || feet.y + height <= h.pos[1] - h.extent[1]) continue;
+        const float dx = feet.x - h.pos[0], dz = feet.z - h.pos[2];
+        const float c = std::cos(h.rot[1]), s = std::sin(h.rot[1]);
+        if (std::abs(c * dx - s * dz) < h.extent[0] + radius &&
+            std::abs(s * dx + c * dz) < h.extent[2] + radius) return true;
+    }
+    return false;
 }
 
 void Player::updateCurrentRoom(const Zone& zone, GameProgression& prog, int zoneIdx) {
@@ -751,6 +767,7 @@ void Player::update(const Zone& zone, GameProgression& prog, const PlayerInput& 
             peakFallSpeed_ = 0.0f;
         }
         grounded_ = true;
+        walkedOff_ = false;
         longJumping_ = false; backflipping_ = false; highJumping_ = false;
         if (!sliding_ && horizSpeed() < 9.5f) ultrahopActive_ = false;
         airKicksLeft_ = prog.maxAirKicks();
@@ -770,9 +787,11 @@ void Player::update(const Zone& zone, GameProgression& prog, const PlayerInput& 
                     break;
                 }
             }
-            if (allSolid) lastSafePos_ = feetPos_;
+            if (allSolid && !touchesHazard(zone, feetPos_, kCapRadius, kCapStandTotalHeight)) lastSafePos_ = feetPos_;
         }
     } else {
+        // Every jump clears grounded_ before the move, so this is only true when the floor drops away
+        if (grounded_) walkedOff_ = true;
         grounded_ = false;
         if (!onPole_ && !ledgeGrabbing_ && !wallRiding_ && mag > 0.25f) {
             if (lengthSq(feetPos_ - stuckAnchor_) < 0.02f * 0.02f) {
@@ -794,11 +813,17 @@ void Player::update(const Zone& zone, GameProgression& prog, const PlayerInput& 
         }
     }
 
-    // Pit-fall SafeZone respawn (costs 1 half-heart)
-    if (feetPos_.y < -55.0f) {
+    // Pit-fall and hazard zone SafeZone respawn (costs 1 half-heart)
+    const float capHeight = 2.0f * (cap_.halfHeight + cap_.radius);
+    if (feetPos_.y < -55.0f ||
+        (touchesHazard(zone, feetPos_, cap_.radius, capHeight) &&
+         !touchesHazard(zone, lastSafePos_, kCapRadius, kCapStandTotalHeight))) {
         prog.health = std::max(0, prog.health - 1);
         feetPos_ = lastSafePos_;
         velocity_ = {0, 0, 0};
+        ledgeGrabbing_ = mantling_ = onPole_ = wallRiding_ = false;
+        sliding_ = longJumping_ = plunging_ = false;
+        peakFallSpeed_ = 0.0f;
         hurtInvulnTimer_ = 1.0f;
         outEvents.hurt = true;
         if (prog.health <= 0) outEvents.died = true;
@@ -809,6 +834,15 @@ void Player::update(const Zone& zone, GameProgression& prog, const PlayerInput& 
     // --- Animation State Machine ---
     PlayerAnimState nextState = PlayerAnimState::Idle;
     float hSpd = horizSpeed();
+    // Going down a ramp leaves the floor for a few ticks: keep the ground animation while it is just below
+    if (walkedOff_) {
+        Vec3 hp, hn;
+        float hd = 0.0f;
+        walkedOff_ = !grounded_ && velocity_.y < 3.0f && !onPole_ && !ledgeGrabbing_ &&
+                     raycastBVH(zone, feetPos_ + Vec3{0.0f, 0.10f, 0.0f}, {0.0f, -1.0f, 0.0f}, kRampAnimProbe + 0.10f,
+                                hp, hn, hd, dyn, dynCount) && hn.y > 0.65f;
+    }
+    const bool animGrounded = grounded_ || walkedOff_;
     if (sitting_)                    nextState = PlayerAnimState::Sit;
     else if (knockbackTimer_ > 0.1f) nextState = PlayerAnimState::KnockBack;
     else if (throwAnimTimer_ > 0.0f) nextState = PlayerAnimState::Throw;
@@ -821,7 +855,7 @@ void Player::update(const Zone& zone, GameProgression& prog, const PlayerInput& 
     else if (sliding_)               nextState = PlayerAnimState::Slide;
     else if (crouching_)             nextState = PlayerAnimState::Crouch;
     else if (hardLandTimer_ > 0.0f)  nextState = PlayerAnimState::HardLand;
-    else if (!grounded_) {
+    else if (!animGrounded) {
         if (backflipping_)           nextState = PlayerAnimState::BackFlip;
         else if (longJumping_)       nextState = PlayerAnimState::LongJump;
         else if (highJumping_)       nextState = PlayerAnimState::HighJump;

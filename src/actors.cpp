@@ -74,7 +74,7 @@ void WorldActors::loadFromZone(const Zone& zone, int zoneIndex, const WorldFlags
     for (uint32_t i = 0; i < na && count_ < kMaxActors; ++i) {
         uint8_t t = za[i].type;
         // Type 10 (BP_Note) is an unfinished leftover with no text; the readable notes are type 14/2
-        if (t == 0 || t == 6 || t == 10 || t == 11 || t == 17) continue;
+        if (t == 0 || t == 6 || t == 10 || t == 11 || t == 17 || t == 23) continue;
         if (i < 1024) zoneToLocal_[i] = count_;
         RuntimeActor& ra = list_[count_];
         ra.type = t;

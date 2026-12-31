@@ -246,6 +246,7 @@ void Renderer::renderEye(C3D_RenderTarget* target, const Zone& zone, const SkelM
     int lastFog = -1;
     int lastTexId = -32768;
 
+    constexpr float kLightShaftDepthBias = 0.00005f; // about 3 cm at 10 m
     auto bindMatState = [&](const P3ZMaterial& m) {
         bool forceFull = (debugMode_ == 3);
         bool unlit = (m.flags & 1u) != 0;
@@ -271,6 +272,8 @@ void Renderer::renderEye(C3D_RenderTarget* target, const Zone& zone, const SkelM
         int btype = additive ? 3 : (m.blendMode == 2 ? 2 : (m.blendMode == 1 ? 1 : 0));
         if (forceFull || btype != lastBlendType) {
             lastBlendType = btype;
+            // Light shafts lie exactly on some walls: pull them slightly forward so the two do not fight for depth
+            C3D_DepthMap(true, -1.0f, btype == 3 ? kLightShaftDepthBias : 0.0f);
             if (btype == 3) {
                 C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ONE, GPU_ZERO);
                 C3D_AlphaTest(false, GPU_GREATER, 0);
@@ -429,6 +432,7 @@ void Renderer::renderEye(C3D_RenderTarget* target, const Zone& zone, const SkelM
             C3D_SetBufInfo(const_cast<C3D_BufInfo*>(&c.bufInfo));
             C3D_DrawElements(GPU_TRIANGLES, (int)c.numIndices, C3D_UNSIGNED_SHORT, c.indices);
         }
+        C3D_DepthMap(true, -1.0f, 0.0f);
         actors.drawProps(view, uWorldMV_, uWorldUvOffset_, uWorldColorTint_, props, texCache, worldTime_, true);
         boss.drawOrbs(view, uWorldMV_, uWorldUvOffset_, uWorldColorTint_, props, texCache);
     }
