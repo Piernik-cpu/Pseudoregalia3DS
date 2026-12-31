@@ -102,6 +102,10 @@ PROP_IDS = {
 # For a mesh with no material at all (one Theatre doorway): the brick used by the wall next to it
 EMPTY_MESH_MATERIAL = "/Game/MatTex/Materials/Env/Walls/M64_DarkTriBricks"
 
+# Mesh and scale that BP_RestChair gives to its seat; a map only stores what it changes
+REST_CHAIR_MESH = "/Game/Maps/_GENERATED/rittz/Cylinder_80E0306B"
+REST_CHAIR_SCALE = [1.0, 1.0, 1.1]
+
 RICH_TAG_RE = re.compile(r"\[[^\]]*\]\(([^)]*)\)")
 
 
@@ -394,6 +398,20 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
             except Exception:
                 exp_props[ex["index"]] = {}
 
+    # Seats changed by the map (a hay bale, another material) are baked into the zone; hidden ones are not drawn at all
+    changed_seats: set[int] = set()
+    seatless_chairs: set[int] = set()
+    for ex in umap.exports:
+        owner = exp_map.get(ex["outer_index"])
+        if umap.export_class_name(ex) != "StaticMeshComponent" or not owner or "BP_RestChair" not in umap.export_class_name(owner):
+            continue
+        seat = exp_props[ex["index"]]
+        seat.setdefault("RelativeScale3D", REST_CHAIR_SCALE)
+        if "StaticMesh" in seat or "OverrideMaterials" in seat:
+            changed_seats.add(ex["index"])
+        if ex["index"] in changed_seats or seat.get("bHiddenInGame", False):
+            seatless_chairs.add(owner["index"])
+
     def get_world_transform(exp_idx: int, depth: int = 0) -> np.ndarray:
         if exp_idx <= 0 or depth > 12:
             return np.eye(4, dtype=np.float64)
@@ -585,7 +603,8 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
             actors.append(make_actor_rec(2, 0, 0, PROP_IDS["save_crystal"], pos=pos, rot=rot, extent=(0.8, 1.2, 0.8), tag=ex["object_name"]))
         elif "BP_RestChair" in cn:
             pos, rot, _, _ = get_actor_pos_rot_scl(props)
-            actors.append(make_actor_rec(2, 1, 0, PROP_IDS["rest_chair"], pos=pos, rot=rot, extent=(0.9, 1.0, 0.9), tag=ex["object_name"]))
+            seat_prop = PROP_IDS["none" if ex["index"] in seatless_chairs else "rest_chair"]
+            actors.append(make_actor_rec(2, 1, 0, seat_prop, pos=pos, rot=rot, extent=(0.9, 1.0, 0.9), tag=ex["object_name"]))
         elif "BP_UpgradeBase" in cn:
             pos, rot, _, _ = get_actor_pos_rot_scl(props)
             uid = int(props.get("ID", 0))
@@ -951,18 +970,22 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
             continue
         sm_ref = props.get("StaticMesh", {})
         ref_idx = sm_ref.get("ref", 0) if isinstance(sm_ref, dict) else 0
-        if ref_idx >= 0 or (-ref_idx - 1) >= len(umap.imports):
+        is_seat = ex["index"] in changed_seats
+        if is_seat and "StaticMesh" not in props:
+            mesh_name, sm_game = REST_CHAIR_MESH.rsplit("/", 1)[-1], REST_CHAIR_MESH
+        elif ref_idx >= 0 or (-ref_idx - 1) >= len(umap.imports):
             continue
-        imp = umap.imports[-ref_idx - 1]
-        if imp["object_name"] in SKIP_MESH_NAMES:
+        else:
+            imp = umap.imports[-ref_idx - 1]
+            mesh_name, sm_game = imp["object_name"], umap.resolve_index(imp["outer_index"])
+        if mesh_name in SKIP_MESH_NAMES:
             continue
-        sm_game = umap.resolve_index(imp["outer_index"])
         if sm_game.startswith("/Engine/"):
             continue
         outer_name = umap.resolve_index(ex["outer_index"]).split(".")[-1]
-        if outer_name.startswith(DYNAMIC_OWNER_PREFIXES):
+        if outer_name.startswith(DYNAMIC_OWNER_PREFIXES) and not is_seat:
             continue
-        if any(tok in imp["object_name"] or tok in outer_name for tok in ("Blocking", "Collision", "Trigger", "Debug", "LensFlare")):
+        if any(tok in mesh_name or tok in outer_name for tok in ("Blocking", "Collision", "Trigger", "Debug", "LensFlare")):
             continue
 
         mesh = get_mesh(sm_game)
@@ -1021,7 +1044,7 @@ def convert_zone(zone_name: str, mat_db: dict, dialogues_out: list[tuple[str, st
                 continue
             mid = get_mat_id(mkey)
             mat_info = mat_list[mid]
-            is_solid = col_enabled and sec_col and (mat_info["blend"] in (0, 1) or mkey in map_instances)
+            is_solid = col_enabled and sec_col and not is_seat and (mat_info["blend"] in (0, 1) or mkey in map_instances)
 
             for t in range(ntris):
                 i0 = int(indices[first_idx + t * 3 + 0])

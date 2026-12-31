@@ -55,7 +55,7 @@ def lin_to_srgb_255(c: float) -> int:
 
 def convert_static_prop(name: str, game_rel: str, mat_db: dict, out_dir: Path,
                         default_color=(255, 255, 255, 255), flags: int = 0, blend_override: int | None = None,
-                        inward: bool = False, scale_override: float = 1.0, mat_key: str | None = None) -> bool:
+                        inward: bool = False, scale_override: float | tuple[float, float, float] = 1.0, mat_key: str | None = None) -> bool:
     p = CONTENT_ROOT / game_rel
     if not p.exists():
         print(f"  SKIP missing prop: {game_rel}")
@@ -65,7 +65,7 @@ def convert_static_prop(name: str, game_rel: str, mat_db: dict, out_dir: Path,
         print(f"  SKIP unparseable StaticMesh: {game_rel}")
         return False
 
-    pos_ue = mesh["positions"].astype(np.float32) * scale_override
+    pos_ue = mesh["positions"].astype(np.float32) * np.float32(scale_override)
     pos = np.empty_like(pos_ue)
     pos[:, 0] = pos_ue[:, 1] * 0.01
     pos[:, 1] = pos_ue[:, 2] * 0.01
@@ -378,7 +378,8 @@ def run(
     convert_static_prop("moving_block", "Maps/_GENERATED/rittz/SM_WideBox.uasset", mat_db, ROMFS_PROPS,
                         mat_key="/Game/MatTex/Materials/Env/M64_LocalFenceSmall")  # the material the switch and trial blocks use
     convert_static_prop("first_mirror", "Meshes/Environment/Props/firstMirror.uasset", mat_db, ROMFS_PROPS, default_color=(235, 215, 165, 255), flags=1)
-    convert_static_prop("rest_chair", "Meshes/Environment/Props/throne.uasset", mat_db, ROMFS_PROPS, default_color=(195, 155, 125, 255))
+    convert_static_prop("rest_chair", "Maps/_GENERATED/rittz/Cylinder_80E0306B.uasset", mat_db, ROMFS_PROPS,
+                        scale_override=(1.0, 1.0, 1.1), mat_key="/Game/MatTex/Materials/Env/M64_WoodLocal")
     convert_static_prop("breakable_block", "Maps/_GENERATED/rittz/Box_D2745303.uasset", mat_db, ROMFS_PROPS, default_color=(210, 165, 140, 255))
     if not (ROMFS_PROPS / "breakable_block.p3sm").exists():
         make_octa_sphere(ROMFS_PROPS, "breakable_block", 0.9, (210, 165, 140, 255), subdivisions=0, flags=0)
